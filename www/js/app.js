@@ -5156,10 +5156,10 @@ function setLocalArchiveFromFileList (files, fromArchiveList) {
  */
 function verifyLoadedArchive (archive) {
     return uiUtil.systemAlert('<p><b>Is this ZIM archive from a trusted source?</b> If in doubt, we strongly recommend you open it in Restricted mode.</p><p style="border: 1px solid;padding:5px;">' +
-      'Name:&nbsp;<b>' + archive.file.name + '</b><br />' +
-      'Creator:&nbsp;<b>' + archive.creator + '</b><br />' +
-      'Publisher:&nbsp;<b>' + archive.publisher + '</b><br />' +
-      'Scraper:&nbsp;<b>' + archive.scraper + '</b><br />' +
+      'Name:&nbsp;<b>' + util.escapeHtml(archive.file.name) + '</b><br />' +
+      'Creator:&nbsp;<b>' + util.escapeHtml(archive.creator) + '</b><br />' +
+      'Publisher:&nbsp;<b>' + util.escapeHtml(archive.publisher) + '</b><br />' +
+      'Scraper:&nbsp;<b>' + util.escapeHtml(archive.scraper) + '</b><br />' +
       '</p><p><b><i>Warning: above data can easily be spoofed!</i></b></p>' +
       '</p><p><i>If you mark the file as trusted, this alert will not show again.</i> (Security checks can be disabled in Expert Settings.)</p>',
     'Security alert!', true, 'Open in Restricted mode', 'Trust source').then(response => {
