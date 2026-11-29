@@ -5493,10 +5493,10 @@ function onKeyUpPrefix (evt) {
     }, 1000);
 }
 
-// Listen to keyboard events for navigation, search, and print
 // On Apple platforms, Option+Left/Right move the caret by a word in text fields, so they must not navigate there
 var isApplePlatform = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || '');
 
+// Listen to keyboard events for navigation, search, and print
 function listenForKeyboardEvents (controlWindow) {
     // We may have a replay_iframe inside articleWindow if we are using the ReplayWorker
     if (appstate.isReplayWorkerAvailable) {
