@@ -339,6 +339,17 @@ function TableOfContents (articleDoc) {
             obj.id = element.id;
             var objectId = element.innerHTML.match(/\bid\s*=\s*["']\s*([^"']+?)\s*["']/i);
             obj.id = obj.id ? obj.id : objectId && objectId.length > 1 ? objectId[1] : '';
+            if (!obj.id) {
+                // Generate an id for headings that have none (e.g. in classic Zimit archives), so that the ToC entry can target them
+                var generatedId = element.textContent
+                    .toLowerCase()
+                    .trim()
+                    .replace(/[^\w\s-]/g, '')
+                    .replace(/\s+/g, '-')
+                    .replace(/-+/g, '-');
+                obj.id = 'pph-' + i + '-' + generatedId;
+                element.id = obj.id;
+            }
             obj.index = i;
             obj.textContent = element.textContent;
             obj.tagName = element.tagName;
