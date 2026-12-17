@@ -8618,7 +8618,9 @@ function displayHiddenBlockElements (win, doc) {
 }
 
 var dropup = document.getElementById('dropup');
-dropup.addEventListener('click', function () {
+dropup.addEventListener('click', function (event) {
+    // The dropup is a link with href="#": don't let the browser follow it, which would add an entry to the history
+    event.preventDefault();
     var ToCList = document.getElementById('ToCList');
     ToCList.style.display = ToCList.style.display === 'block' ? 'none' : 'block';
 });
