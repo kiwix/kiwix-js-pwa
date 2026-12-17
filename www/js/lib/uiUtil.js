@@ -576,6 +576,19 @@ function insertLinkElement (doc, cssContent, id) {
 }
 
 /**
+ * Replaces each noscript element in the document with its own content, so that the browser renders it in Restricted mode.
+ * The article iframe allows scripts, so the parser treats the content of noscript tags as raw text even though the ZIM's
+ * own scripts have been stripped [kiwix-js #433, kiwix-js-pwa #1053]
+ * @param {Document|Element} doc The document or element containing the noscript tags
+ */
+function unwrapNoscriptTags (doc) {
+    var noscriptTags = doc.querySelectorAll('noscript');
+    Array.prototype.forEach.call(noscriptTags, function (noscriptTag) {
+        noscriptTag.outerHTML = noscriptTag.innerHTML;
+    });
+}
+
+/**
  * Walk up the DOM tree to find the closest element where the tagname matches the supplied regular expression
  *
  * @param {Element} el The starting DOM element
@@ -1615,6 +1628,27 @@ function lockDisplayOrientation (val) {
 }
 
 /**
+ * Decides whether a keydown event is one of the app's history shortcuts: Alt, Ctrl or Cmd with Left or Right.
+ * In an editable field, these keys move the caret by a word (Ctrl on Windows and Linux, Option or Cmd on Apple
+ * platforms), so they are left to the field there. Alt+Left/Right still navigate in a field on Windows and Linux,
+ * where they have no editing meaning.
+ *
+ * @param {KeyboardEvent} e The keydown event
+ * @param {Boolean} isApplePlatform True on macOS and iOS, where Option+Left/Right move the caret by a word
+ * @returns {String|null} 'back', 'forward', or null if the event is not a history shortcut
+ */
+function getHistoryShortcut (e, isApplePlatform) {
+    if (!(e.ctrlKey || e.altKey || e.metaKey)) return null;
+    var direction = /^(Arrow)?Left$/.test(e.key) ? 'back' : /^(Arrow)?Right$/.test(e.key) ? 'forward' : null;
+    if (!direction) return null;
+    var target = e.target;
+    var isEditable = !!target && (/^(input|textarea|select)$/i.test(target.tagName || '') || target.isContentEditable ||
+        (typeof target.getAttribute === 'function' && target.getAttribute('role') === 'textbox'));
+    if (isEditable && (e.ctrlKey || e.metaKey || isApplePlatform)) return null;
+    return direction;
+}
+
+/**
  * Finds the closest <a> or <area> enclosing tag of an element.
  * Returns undefined if there isn't any.
  *
@@ -1974,6 +2008,7 @@ export default {
     getDataUriFromUint8Array: getDataUriFromUint8Array,
     deriveZimUrlFromRelativeUrl: deriveZimUrlFromRelativeUrl,
     insertLinkElement: insertLinkElement,
+    unwrapNoscriptTags: unwrapNoscriptTags,
     getClosestMatchForTagname: getClosestMatchForTagname,
     removeUrlParameters: removeUrlParameters,
     ToC: TableOfContents,
@@ -2003,6 +2038,7 @@ export default {
     entryRequiresNewContainer: entryRequiresNewContainer,
     openUrlInNewContainer: openUrlInNewContainer,
     setupConfigurationToggles: setupConfigurationToggles,
+    getHistoryShortcut: getHistoryShortcut,
     closestAnchorEnclosingElement: closestAnchorEnclosingElement,
     handleTitleClick: handleTitleClick,
     createSnippetElements: createSnippetElements,

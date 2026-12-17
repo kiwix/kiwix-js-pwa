@@ -4109,6 +4109,11 @@ var historyPop = function (event) {
         if (title && !(title === '')) {
             goToArticle(title);
         } else if (titleSearch && titleSearch !== '') {
+            // The article document has just been emptied, and it stays empty for a title search. If focus is still in
+            // the iframe, key presses have no element to go to, so the history shortcuts stop working until the user
+            // clicks somewhere. Move focus back to the app. We don't do this when going back to an article, because
+            // its document is replaced anyway, and the keyboard should keep scrolling it
+            if (articleContent && document.activeElement === articleContent) articleContent.blur();
             prefix.value = titleSearch;
             if (titleSearch !== appstate.search.prefix) {
                 searchDirEntriesFromPrefix(titleSearch);
@@ -5488,6 +5493,9 @@ function onKeyUpPrefix (evt) {
     }, 1000);
 }
 
+// On Apple platforms, Option+Left/Right move the caret by a word in text fields, so they must not navigate there
+var isApplePlatform = /mac|iphone|ipad|ipod/i.test(navigator.userAgentData && navigator.userAgentData.platform || navigator.platform || '');
+
 // Listen to keyboard events for navigation, search, and print
 function listenForKeyboardEvents (controlWindow) {
     // We may have a replay_iframe inside articleWindow if we are using the ReplayWorker
@@ -5518,18 +5526,15 @@ function listenForKeyboardEvents (controlWindow) {
 
     // Single keydown listener for all keydown events
     var keydownListener = function (e) {
-        // Navigation: Ctrl/Alt/Cmd-Left for back
-        if (/^(Arrow)?Left$/.test(e.key) && (e.ctrlKey || e.altKey || e.metaKey)) {
+        // Navigation: Ctrl/Alt/Cmd-Left for back, Ctrl/Alt/Cmd-Right for forward. We click the in-app buttons, which
+        // traverse the top-level window's history. In Restricted mode, the history entries belong to the top-level
+        // window, and the sandboxed article iframe is not allowed to traverse them, so articleWindow.history.back()
+        // would be silently ignored there
+        var historyShortcut = uiUtil.getHistoryShortcut(e, isApplePlatform);
+        if (historyShortcut) {
             e.preventDefault();
             e.stopPropagation();
-            articleWindow.history.back();
-            return;
-        }
-        // Navigation: Ctrl/Alt/Cmd-Right for forward
-        if (/^(Arrow)?Right$/.test(e.key) && (e.ctrlKey || e.altKey || e.metaKey)) {
-            e.preventDefault();
-            e.stopPropagation();
-            articleWindow.history.forward();
+            document.getElementById(historyShortcut === 'back' ? 'btnBack' : 'btnForward').click();
             return;
         }
         // Ctrl-P to patch printing support, so iframe gets printed
@@ -6674,7 +6679,7 @@ function handlePopoverEvents (ev) {
     };
     // Prevent context menu on this anchor element
     anchor.addEventListener('contextmenu', suppressContextMenuHandler, true);
-    if (/touchstart|pointerdown/.test(ev.type)) {
+    if (/touchstart/.test(ev.type) || (ev.type === 'pointerdown' && ev.pointerType !== 'mouse')) {
         anchor.touched = true; // Used to prevent dismissal of popover on mouseout if initiated by touch
     }
     if (anchor.style.userSelect === undefined) {
@@ -6697,7 +6702,6 @@ function handlePopoverEvents (ev) {
     }
     var outHandler = function (e) {
         setTimeout(function () {
-            anchor.popoverisloading = false;
             if (/blur/.test(e.type) || !anchor.touched) {
                 popovers.removeKiwixPopoverDivs(articleDoc);
                 anchor.touched = false;
@@ -7369,6 +7373,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
         if (params.isLegacyZIM || regexpActiveContent.test(htmlArticle)) {
             // Exempted scripts: active content warning will not be displayed if any listed script is in the html [kiwix-js #889]
             if (params.isLegacyZIM || !/<script\b[^'"]+['"][^'"]*?mooc\.js/i.test(htmlArticle)) {
+                // DEV: This delay must stay longer than the 1200ms timeout for displayHiddenBlockElements(), whose scroll
+                // nudge (to trigger lazy loading) would otherwise dismiss the warning as soon as it appears [kiwix-js-pwa #1053]
                 setTimeout(function () {
                     uiUtil.displayActiveContentWarning(params.isLegacyZIM ? 'legacy' : params.zimType);
                 }, 1500);
@@ -7982,6 +7988,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
 
             // ** Write article html to the new article container **
             articleDocument.innerHTML = htmlArticle;
+            // Scripts are disabled in this mode, so make the browser display the contents of any noscript tags
+            uiUtil.unwrapNoscriptTags(articleDocument);
 
             var docBody = articleDocument.querySelector('body');
 
@@ -8117,6 +8125,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
         }
 
         // Display any hidden block elements, with a timeout, so as not to interfere with image loading
+        // DEV: If you change this timeout, keep it shorter than the delay for displayActiveContentWarning() in
+        // displayArticleContentInContainer(), as the scroll nudge in displayHiddenBlockElements() dismisses the warning
         if (params.displayHiddenBlockElements && settingsStore.getItem('appVersion') === params.appVersion &&
           !(/UWP/.test(params.appType) && appstate.target !== 'iframe')) {
             setTimeout(function () {
@@ -8360,7 +8370,6 @@ function addListenersToLink (a, href, baseUrl) {
         loadingContainer = false;
         a.articleisloading = false;
         a.dataset.touchevoked = false;
-        a.popoverisloading = false;
     };
     var onDetectedClick = function (e) {
         // Restore original values for this window/tab
