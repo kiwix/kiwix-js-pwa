@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* FIX: Headings that contain angle brackets (e.g. `Uppercase<StringType>` in DevDocs archives) are now shown in full in the Table of Contents
+* FIX: Clicking a Table of Contents entry for a heading without an id (e.g. in classic Zimit archives) now scrolls to that heading
+* FIX: The Table of Contents now closes when a new article loads
+* FIX: Opening the Table of Contents or clicking one of its entries no longer adds an entry to the browser's history, so Back and Forward move by one article
+
 ## Interim release 3.9.61
 
 * FIX: The contents of noscript tags are now displayed in Restricted mode, e.g. the link to the No-JavaScript version of the new Gutenberg archives

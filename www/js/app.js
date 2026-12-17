@@ -8618,14 +8618,27 @@ function displayHiddenBlockElements (win, doc) {
 }
 
 var dropup = document.getElementById('dropup');
-dropup.addEventListener('click', function () {
+dropup.addEventListener('click', function (event) {
+    // The dropup is a link with href="#": don't let the browser follow it, which would add an entry to the history
+    event.preventDefault();
     var ToCList = document.getElementById('ToCList');
     ToCList.style.display = ToCList.style.display === 'block' ? 'none' : 'block';
 });
 
 function setupTableOfContents () {
+    var ToCList = document.getElementById('ToCList');
+    // Close the ToC whenever a new article loads, so that it never stays open over the new page
+    ToCList.style.display = 'none';
+    // Look up the article document afresh each time: for classic Zimit archives in ServiceWorker mode, the article
+    // is not in #articleContent itself, but in the #replay_iframe nested inside it
     var iframe = document.getElementById('articleContent');
     var innerDoc = iframe.contentDocument;
+    var replayIframe = innerDoc ? innerDoc.getElementById('replay_iframe') : null;
+    if (replayIframe) {
+        iframe = replayIframe;
+        innerDoc = replayIframe.contentDocument;
+    }
+    if (!innerDoc) return;
     // Create a table of contents object and get all headings from the document
     var tableOfContents = new uiUtil.ToC(innerDoc);
     var headings = tableOfContents.getHeadingObjects();
@@ -8636,34 +8649,39 @@ function setupTableOfContents () {
         dropupElement.classList.remove('btn-default');
         dropupElement.style.pointerEvents = 'none';
         dropupElement.innerHTML = '<b>&nbsp;ToC&nbsp;</b>';
-        document.getElementById('ToCList').style.visibility = 'hidden';
+        ToCList.style.visibility = 'hidden';
         return;
     } else {
         dropupElement.classList.add('btn-default');
         dropupElement.style.pointerEvents = 'auto';
         dropupElement.innerHTML = '<b>&nbsp;ToC&nbsp;</b><span class="caret"></span>';
-        document.getElementById('ToCList').style.visibility = 'visible';
+        ToCList.style.visibility = 'visible';
     }
 
     dropup.style.fontSize = ~~(params.relativeUIFontSize * 0.14) + 'px';
-    var dropupHtml = '';
-    headings.forEach(function (heading) {
-        if (/^h1$/i.test(heading.tagName)) {
-            dropupHtml += '<li style="font-size:' + params.relativeFontSize + '%;"><a href="#" data-heading-id="' + heading.id + '">' + heading.textContent + '</a></li>';
-        } else if (/^h2$/i.test(heading.tagName)) {
-            dropupHtml += '<li style="font-size:' + ~~(params.relativeFontSize * 0.9) + '%;"><a href="#" data-heading-id="' + heading.id + '">' + heading.textContent + '</a></li>';
-        } else if (/^h3$/i.test(heading.tagName)) {
-            dropupHtml += '<li style="font-size:' + ~~(params.relativeFontSize * 0.8) + '%;"><a href="#" data-heading-id="' + heading.id + '">' + heading.textContent + '</a></li>';
-        } else if (/^h4$/i.test(heading.tagName)) {
-            dropupHtml += '<li style="font-size:' + ~~(params.relativeFontSize * 0.7) + '%;"><a href="#" data-heading-id="' + heading.id + '">' + heading.textContent + '</a></li>';
-        }
-        // Skip smaller headings (if there are any) to avoid making list too long
-    });
-    var ToCList = document.getElementById('ToCList');
     ToCList.style.maxHeight = ~~(window.innerHeight * 0.75) + 'px';
-    ToCList.innerHTML = dropupHtml;
+    ToCList.innerHTML = '';
+    var fontScales = { h1: 1, h2: 0.9, h3: 0.8, h4: 0.7 };
+    headings.forEach(function (heading) {
+        var level = heading.tagName.toLowerCase();
+        // Skip smaller headings (if there are any) to avoid making list too long
+        if (!fontScales[level]) return;
+        // Build the entries with DOM methods rather than an HTML string, so that heading text such as
+        // "Uppercase<StringType>" is shown as typed, and is not parsed as markup in the app's document
+        var listItem = document.createElement('li');
+        listItem.style.fontSize = ~~(params.relativeFontSize * fontScales[level]) + '%';
+        var link = document.createElement('a');
+        link.href = '#';
+        link.dataset.headingId = heading.id;
+        link.textContent = heading.textContent;
+        listItem.appendChild(link);
+        ToCList.appendChild(listItem);
+    });
     Array.prototype.slice.call(ToCList.getElementsByTagName('a')).forEach(function (listElement) {
-        listElement.addEventListener('click', function () {
+        listElement.addEventListener('click', function (event) {
+            // Don't let the browser follow href="#", which would add an entry to the history on every click,
+            // so that the next Back or Forward would only return to that entry instead of changing article
+            event.preventDefault();
             var sectionEle = innerDoc.getElementById(this.dataset.headingId);
             var csec = util.closest(sectionEle, 'details, section');
             csec = csec && /DETAILS|SECTION/.test(csec.parentElement.tagName) ? csec.parentElement : csec;
