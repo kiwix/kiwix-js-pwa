@@ -1394,7 +1394,13 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
             '<p><a href="' + altURL + '"' + target + ' class="download">' + altURL + '</a></p>' : '') +
             (torrentURL ? '<p><b>Download with bittorrent:</b></p>' +
             '<p><a href="' + torrentURL + '"' + target + '>' + torrentURL + '</a></p>' : '');
-            if (body) body.innerHTML = bodyDoc;
+            if (body) {
+                // Allow prose notices and long mirror URLs to wrap instead of forcing horizontal scroll
+                // inherited from the OPDS list's white-space:nowrap or directory listing's <pre>.
+                body.style.whiteSpace = 'normal';
+                body.style.overflowWrap = 'break-word';
+                body.innerHTML = bodyDoc;
+            }
             preserveFilterControls();
             downloadLinks.innerHTML = downloadLinks.innerHTML.replace(/Index\s+of/ig, 'File in');
             if (!links.staging) downloadLinks.innerHTML = downloadLinks.innerHTML.replace(/border-success/i, 'border-warning');
@@ -1452,8 +1458,16 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
         var headerDoc = 'We found the following links to your file:';
         var returnUrl = currentBrowseUrl || URL.replace(/\/[^/]*\.meta4$/i, '/');
         var bodyDoc = '<p><a id="returnLink" href="#" data-kiwix-dl="' + util.escapeHtml(returnUrl) + '">&lt;&lt; Back to list of files</a></p>\r\n';
-        bodyDoc += /\/(ted|videos)\//i.test(URL) && /UWP/.test(params.appType) ? '<h4 style="color:red">IMPORTANT: <b>VIDEOS</b> (e.g. TED Talks, Khan Academy, etc.) can be played in the UWP app on Windows 10, but on Windows 10 Mobile you may need to play the videos with an external app such as VLC Media Player (from the Store).</h4>\r\n<p>Please note if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for the videos using standard ZIM search or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.' : '';
-        bodyDoc += /\/gutenberg\//i.test(URL) ? '<p>You can read Gutenberg books in this app, but please note that if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for books using standard or wildcard ZIM search (e.g. \'.*quixote\') or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.' : '';
+        var isRestrictedMode = params.contentInjectionMode === 'jquery';
+        if (/\/(ted|videos)\//i.test(URL) && /UWP/.test(params.appType)) {
+            bodyDoc += '<h4 style="color:red">IMPORTANT: <b>VIDEOS</b> (e.g. TED Talks, Khan Academy, etc.) can be played in the UWP app on Windows 10, but on Windows 10 Mobile you may need to play the videos with an external app such as VLC Media Player (from the Store).</h4>\r\n';
+            if (isRestrictedMode) {
+                bodyDoc += '<p>Please note if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for the videos using standard ZIM search or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.</p>\r\n';
+            }
+        }
+        if (/\/gutenberg\//i.test(URL) && isRestrictedMode) {
+            bodyDoc += '<p>You can read Gutenberg books in this app, but please note that if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for books using standard or wildcard ZIM search (e.g. \'.*quixote\') or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.</p>\r\n';
+        }
         bodyDoc += '<h5';
         bodyDoc += megabytes > 2000 ? ' style="color:red;"> WARNING: ' : '>';
         bodyDoc += 'File size is <b>' + (megabytes ? megabytes$ + 'MB' : 'unknown') + '</b>' + (size ? ' (' + size + ' bytes)' : '') + '</h5>\r\n';
@@ -1501,7 +1515,13 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
         if (megabytes > 200) requestXhttpData(URL.replace(/\.meta4$/, '.magnet'));
         setPanelContent('dl-panel-heading', headerDoc);
         var body = document.getElementById('dl-panel-body');
-        if (body) body.innerHTML = bodyDoc;
+        if (body) {
+            // Allow prose notices and long mirror URLs to wrap instead of forcing horizontal scroll
+            // inherited from the OPDS list's white-space:nowrap or directory listing's <pre>.
+            body.style.whiteSpace = 'normal';
+            body.style.overflowWrap = 'break-word';
+            body.innerHTML = bodyDoc;
+        }
         preserveFilterControls();
         downloadLinks.innerHTML = downloadLinks.innerHTML.replace(/Index\s+of/ig, 'File in');
         if (megabytes > 4000) downloadLinks.innerHTML = downloadLinks.innerHTML.replace(/border-success/i, 'border-danger');
