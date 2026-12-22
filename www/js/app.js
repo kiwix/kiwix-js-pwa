@@ -3593,6 +3593,26 @@ function fallBackToRestrictedMode () {
 }
 
 /**
+ * Starts using a newly installed Service Worker as soon as it claims this page, so that we don't need to reload the app
+ */
+function onServiceWorkerFirstControl () {
+    console.log('The Service Worker has taken control of the app');
+    // Any later change of controller is an update, which the user is invited to load in their own time
+    navigator.serviceWorker.oncontrollerchange = null;
+    clearTimeout(serviceWorkerInstallTimer);
+    serviceWorkerInstallStart = 0;
+    serviceWorkerRegistration = true;
+    // If we had already fallen back to Restricted mode, this allows ServiceWorker mode to be restored with the next archive
+    appstate.preventAutoReboot = false;
+    initServiceWorkerMessaging();
+    refreshAPIStatus();
+    // An archive that was opened before now could not load its landing page in ServiceWorker mode
+    if (appstate.selectedArchive && params.contentInjectionMode === 'serviceworker') {
+        document.getElementById('btnHome').click();
+    }
+}
+
+/**
  * Sends an 'init' message to the ServiceWorker and inititalizes the onmessage event
  * It is called when the Service Worker is first activated, and also when a new archive is loaded
  * When a message is received, it will provide a MessageChannel port to respond to the ServiceWorker
@@ -3765,6 +3785,8 @@ function setContentInjectionMode (value) {
                 refreshAPIStatus();
             } else {
                 serviceWorkerInstallStart = Date.now();
+                // DEV: Set this before registering, or else we could miss a worker that activates before the Promise resolves
+                navigator.serviceWorker.oncontrollerchange = onServiceWorkerFirstControl;
                 navigator.serviceWorker.register('../service-worker.js').then(function (reg) {
                     // The ServiceWorker is registered
                     console.log('Service worker is registered with a scope of ' + reg.scope);
@@ -3775,10 +3797,6 @@ function setContentInjectionMode (value) {
                     //         registration.waiting.postMessage('skipWaiting');
                     //     }
                     // });
-                    // Controller change listener to reload the page
-                    navigator.serviceWorker.addEventListener('controllerchange', () => {
-                        window.location.reload();
-                    });
                     // We need to wait for the ServiceWorker to be activated
                     // before sending the first init message
                     var serviceWorker = reg.installing || reg.waiting || reg.active;

@@ -315,15 +315,10 @@ self.addEventListener('activate', function (event) {
                         return undefined; // Explicitly return for non-deleted caches
                     })
                 );
-            })//,
-            // Take control and only reload if it's an update
-            // self.clients.claim().then(function () {
-            //     // Only force reload if this was an update
-            //     return self.registration.active.state === 'activating' && self.registration.previous
-            //         ? self.clients.matchAll().then(function (clients) {
-            //             clients.forEach(client => client.navigate(client.url));
-            //         }) : Promise.resolve();
-            // })
+            }),
+            // Take control of any page that has no Service Worker yet, so that the app doesn't need to reload on first launch
+            // DEV: This makes no difference to an update, because skipWaiting() already moves controlled pages to the new worker
+            self.clients.claim()
         ])
     );
 });

@@ -4,6 +4,7 @@
 
 * FIX: Endless boot loop in Safari on iOS 15, caused by the app reloading before the Service Worker had finished installing
 * ENHANCEMENT: If the Service Worker cannot take control of the app, the app now switches to Restricted mode for the session instead of reloading indefinitely
+* ENHANCEMENT: The app no longer needs to reload itself the first time it is launched in a browser
 * FIX: Headings that contain angle brackets (e.g. `Uppercase<StringType>` in DevDocs archives) are now shown in full in the Table of Contents
 * FIX: Clicking a Table of Contents entry for a heading without an id (e.g. in classic Zimit archives) now scrolls to that heading
 * FIX: The Table of Contents now closes when a new article loads
