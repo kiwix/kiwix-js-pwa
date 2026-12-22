@@ -1088,25 +1088,28 @@ function setDynamicIcons (btn) {
     }
 }
 
-// Check if a PWA update is available
+/**
+ * Checks whether a PWA update is ready to load, and if so, informs the user or reloads the app according to the user's settings
+ * DEV: Because the Service Worker calls skipWaiting(), a new version takes control of this page as soon as it is fully installed, so
+ * we compare our version with that of the controlling worker. We can't rely on the names of the caches, because the new cache exists
+ * from the start of the installation, and the old one can still be there after an update
+ * @param {Boolean} noreload If true, the user will be asked to reload the app, even if automatic updates are turned on
+ */
 function checkPWAUpdate (noreload) {
     if (!params.upgradeNeeded && /PWA/.test(params.appType)) {
-        caches.keys().then(function (keyList) {
-            var cachePrefix = cache.APPCACHE.replace(/^([^\d]+).+/, '$1');
+        resetApp.getCacheNames(function (names) {
+            // There are no names if no Service Worker is in control, and another check may have completed while we were waiting
+            if (!names || params.upgradeNeeded) return;
             document.getElementById('alertBoxPersistent').innerHTML = '';
-            keyList.forEach(function (key) {
-                if (key === cache.APPCACHE || key === cache.CACHEAPI) return;
-                // Ignore any keys that do not begin with the APPCACHE prefix (they could be from other apps using the same domain)
-                if (key.indexOf(cachePrefix)) return;
-                // If we get here, then there is a kiwix cache key that does not match our version, i.e. a PWA-in-waiting
-                var version = key.replace(cachePrefix, '');
-                var loadOrInstall = params.PWAInstalled ? 'install' : 'load';
-                // We should check if user has allowed immediate update of PWA
-                loadOrInstall = params.autoUpdatePWA ? 'load' : loadOrInstall;
-                if (noreload) loadOrInstall = 'deploy';
-                params.upgradeNeeded = true;
-                uiUtil.showUpgradeReady(version, loadOrInstall);
-            });
+            var version = names.app.replace(cache.APPCACHE.replace(params.appVersion, ''), '');
+            // DEV: This is a string comparison, like the check for new releases. The worker can be older than the page in developer mode
+            if (version <= params.appVersion) return;
+            var loadOrInstall = params.PWAInstalled ? 'install' : 'load';
+            // We should check if user has allowed immediate update of PWA
+            loadOrInstall = params.autoUpdatePWA ? 'load' : loadOrInstall;
+            if (noreload) loadOrInstall = 'deploy';
+            params.upgradeNeeded = true;
+            uiUtil.showUpgradeReady(version, loadOrInstall);
         });
     } else if (params.upgradeNeeded) {
         var upgradeAlert = document.getElementById('upgradeAlert');
@@ -1227,6 +1230,12 @@ setTimeout(function () {
     if (/PWA/.test(params.appType)) {
         console.log('Internally checking for updates to the PWA...');
         checkPWAUpdate();
+        // An update that takes longer to install will take control later, but we shouldn't reload if the user is already reading
+        if (navigator.serviceWorker) {
+            navigator.serviceWorker.addEventListener('controllerchange', function () {
+                checkPWAUpdate(!!appstate.selectedArchive);
+            });
+        }
     }
     // Delay GitHub checks so that any needed PWA update can be notified first
     setTimeout(checkUpdateServer, 2000);
