@@ -1184,10 +1184,10 @@ function showUpgradeReady (ver, type, url) {
         persistentMessage.innerHTML = 'Download in progress: ' + ver + '%';
     } else {
         const reloadLink = (/^(?:load|deploy)$/.test(type)
-            ? ', or <a href="#" id="reloadNowLink" style="color:white;text-decoration:underline;">reload now</a>'
+            ? ', or <a href="#" id="reloadNowLink" class="alert-link" style="text-decoration:underline;">reload now</a>'
             : '') + '.)';
         persistentMessage.innerHTML = 'Version ' + ver +
-            (url ? ' is available to ' + type + '! Go to <a href="' + url + '" style="color:white;" target="_blank">' + url + '</a>'
+            (url ? ' is available to ' + type + '! Go to <a href="' + url + '" class="alert-link" target="_blank">' + url + '</a>'
                 : ' is ready to ' + type + '! (Re-launch app to ' + type + reloadLink);
         document.getElementById('closeUpgradeAlert').addEventListener('click', function () {
             alertBoxPersistent.style.display = 'none';
