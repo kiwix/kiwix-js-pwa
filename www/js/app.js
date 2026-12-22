@@ -3561,6 +3561,37 @@ function refreshCacheStatus () {
 
 var serviceWorkerRegistration = null;
 
+// The time at which we started registering a new Service Worker, or 0 if none is currently being registered or installed
+var serviceWorkerInstallStart = 0;
+var serviceWorkerInstallTimer = null;
+// How long to wait (ms) for a Service Worker to install before falling back to Restricted mode for this session
+const SERVICE_WORKER_INSTALL_TIMEOUT = 60000;
+// How many times in a row we may reload the app in order to let the Service Worker take control
+const MAX_SERVICE_WORKER_REBOOTS = 3;
+
+/**
+ * Switches to Restricted mode for this session only, because the Service Worker could not take control of the app
+ * DEV: We change params only, so that the Settings Store keeps the user's real choice for the next launch
+ */
+function fallBackToRestrictedMode () {
+    console.error('The Service Worker could not take control of the app! Falling back to Restricted mode for this session.');
+    serviceWorkerInstallStart = 0;
+    serviceWorkerRegistration = null;
+    // This also prevents archiveReadyCallback() from restoring ServiceWorker mode
+    appstate.preventAutoReboot = true;
+    // Allow the next launch to try again
+    settingsStore.removeItem('serviceWorkerReboots');
+    params.contentInjectionMode = 'jquery';
+    document.getElementById('jQueryModeRadio').checked = true;
+    refreshAPIStatus();
+    // Load the archive's landing page again, as it cannot have loaded without a Service Worker
+    if (appstate.selectedArchive) document.getElementById('btnHome').click();
+    if (!params.noPrompts) {
+        uiUtil.systemAlert('<p>The Service Worker is taking too long to start, so the app has switched to Restricted mode for now.</p>' +
+            '<p>ServiceWorker mode will be tried again the next time you launch the app.</p>', 'Using Restricted mode');
+    }
+}
+
 /**
  * Sends an 'init' message to the ServiceWorker and inititalizes the onmessage event
  * It is called when the Service Worker is first activated, and also when a new archive is loaded
@@ -3620,19 +3651,37 @@ function initServiceWorkerMessaging () {
     // Send the init message to the ServiceWorker
     if (navigator.serviceWorker.controller) {
         console.log('Initializing SW messaging...');
+        settingsStore.removeItem('serviceWorkerReboots');
         navigator.serviceWorker.controller.postMessage({
             action: 'init'
         });
+    } else if (serviceWorkerInstallStart && params.contentInjectionMode === 'serviceworker') {
+        // DEV: Never reload while the Service Worker is registering or installing: in Safari on iOS 15, this prevented the
+        // installation from ever completing, causing an endless boot loop
+        if (Date.now() - serviceWorkerInstallStart > SERVICE_WORKER_INSTALL_TIMEOUT) {
+            fallBackToRestrictedMode();
+        } else {
+            console.warn('Waiting for the Service Worker to be installed...');
+            clearTimeout(serviceWorkerInstallTimer);
+            serviceWorkerInstallTimer = setTimeout(initServiceWorkerMessaging, 3000);
+        }
     } else if (serviceWorkerRegistration) {
         // If this is the first time we are initiating the SW, allow Promises to complete by delaying potential reload till next tick
         console.warn('The Service Worker needs more time to load, or else the app was force-refreshed...');
         serviceWorkerRegistration = null;
         setTimeout(initServiceWorkerMessaging, 3000);
     } else if (params.contentInjectionMode === 'serviceworker') {
+        if (appstate.preventAutoReboot) return;
+        var reboots = (parseInt(settingsStore.getItem('serviceWorkerReboots'), 10) || 0) + 1;
+        if (reboots > MAX_SERVICE_WORKER_REBOOTS) {
+            fallBackToRestrictedMode();
+            return;
+        }
         console.error('The Service Worker is not controlling the current page! We have to reload.');
+        settingsStore.setItem('serviceWorkerReboots', reboots, Infinity);
         // Turn off failsafe, as this is a controlled reboot
         settingsStore.setItem('lastPageLoad', 'rebooting', Infinity);
-        if (!appstate.preventAutoReboot) window.location.reload();
+        window.location.reload();
     } else if (/^https/.test(window.location.protocol) && navigator && navigator.serviceWorker && !navigator.serviceWorker.controller) {
         if (!params.noPrompts) {
             uiUtil.systemAlert('<p>No Service Worker is registered, meaning this app will not currently work offline!</p><p>Would you like to switch to ServiceWorker mode?</p>',
@@ -3699,6 +3748,8 @@ function setContentInjectionMode (value) {
         }
         // Reset params.assetsCache in case it was changed when loading a Zimit ZIM in Restricted mode
         params.assetsCache = cache.assetsCacheAllowed();
+        // The user may be trying again after a failure in this session
+        appstate.preventAutoReboot = false;
         if (!isServiceWorkerReady()) {
             var serviceWorkerStatus = document.getElementById('serviceWorkerStatus');
             serviceWorkerStatus.textContent = 'ServiceWorker API available : trying to register it...';
@@ -3713,6 +3764,7 @@ function setContentInjectionMode (value) {
                 // initOrKeepAliveServiceWorker();
                 refreshAPIStatus();
             } else {
+                serviceWorkerInstallStart = Date.now();
                 navigator.serviceWorker.register('../service-worker.js').then(function (reg) {
                     // The ServiceWorker is registered
                     console.log('Service worker is registered with a scope of ' + reg.scope);
@@ -3730,7 +3782,9 @@ function setContentInjectionMode (value) {
                     // We need to wait for the ServiceWorker to be activated
                     // before sending the first init message
                     var serviceWorker = reg.installing || reg.waiting || reg.active;
+                    if (/^(?:activated|redundant)$/.test(serviceWorker.state)) serviceWorkerInstallStart = 0;
                     serviceWorker.addEventListener('statechange', function (statechangeevent) {
+                        if (/^(?:activated|redundant)$/.test(statechangeevent.target.state)) serviceWorkerInstallStart = 0;
                         if (statechangeevent.target.state === 'activated') {
                             // Remove any jQuery hooks from a previous jQuery session
                             while (articleContainer.firstChild) {
@@ -3755,6 +3809,7 @@ function setContentInjectionMode (value) {
                     refreshAPIStatus();
                 }).catch(function (err) {
                     console.error('Error while registering serviceWorker', err);
+                    serviceWorkerInstallStart = 0;
                     refreshAPIStatus();
                     var message = 'The ServiceWorker could not be properly registered. Switching back to Restricted mode. Error message : ' + err;
                     var protocol = window.location.protocol;
@@ -5099,7 +5154,8 @@ function archiveReadyCallback (archive) {
     // trust prompt, in both cases by changing params only, so the Store still holds their real choice).
     // DEV: This has to run before anything below reads the mode, or the archive that follows such a switch would
     // silently skip the Service Worker initialization and the mode-dependent defaults [kiwix-js-pwa #929]
-    if (params.contentInjectionMode === 'jquery') {
+    // If the Service Worker failed to take control in this session, we have to stay in Restricted mode
+    if (params.contentInjectionMode === 'jquery' && !appstate.preventAutoReboot) {
         var storedContentInjectionMode = settingsStore.getItem('contentInjectionMode');
         // NB there was formerly a 'serviceworkerlocal' case here, copied from upstream kiwix-js, but this app has
         // no such mode and no serviceworkerLocalModeRadio element, so that branch could only ever have thrown on a
