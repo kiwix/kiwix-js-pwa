@@ -1093,25 +1093,32 @@ function setDynamicIcons (btn) {
  * DEV: Because the Service Worker calls skipWaiting(), a new version takes control of this page as soon as it is fully installed, so
  * we compare our version with that of the controlling worker. We can't rely on the names of the caches, because the new cache exists
  * from the start of the installation, and the old one can still be there after an update
- * @param {Boolean} noreload If true, the user will be asked to reload the app, even if automatic updates are turned on
+ * @param {Boolean} noreload If true, the user will be asked to reload the app, even if automatic updates are turned on (but a
+ *     packaged app will still reload itself: see below)
  */
 function checkPWAUpdate (noreload) {
-    if (!params.upgradeNeeded && /PWA/.test(params.appType)) {
+    // A user who has just upgraded a packaged app (Electron or NW.js) expects to see the new version, so we load it without asking, even
+    // if a newer release was found (the old code may have found the very release that was just installed), unless we already asked
+    var updateNow = function () {
+        return params.autoUpdatePWA && /Electron/.test(params.appType) && !kiwixServe.isDownloading() && !document.getElementById('reloadNowLink');
+    };
+    if (/PWA/.test(params.appType) && (!params.upgradeNeeded || updateNow())) {
         resetApp.getCacheNames(function (names) {
             // There are no names if no Service Worker is in control, and another check may have completed while we were waiting
-            if (!names || params.upgradeNeeded) return;
-            document.getElementById('alertBoxPersistent').innerHTML = '';
+            if (!names || params.upgradeNeeded && !updateNow()) return;
             var version = names.app.replace(cache.APPCACHE.replace(params.appVersion, ''), '');
             // DEV: This is a string comparison, like the check for new releases. The worker can be older than the page in developer mode
             if (version <= params.appVersion) return;
             var loadOrInstall = params.PWAInstalled ? 'install' : 'load';
             // We should check if user has allowed immediate update of PWA
             loadOrInstall = params.autoUpdatePWA ? 'load' : loadOrInstall;
-            if (noreload) loadOrInstall = 'deploy';
+            // Reloading would stop a download that is in progress
+            if (!updateNow() && (noreload || kiwixServe.isDownloading())) loadOrInstall = 'deploy';
             params.upgradeNeeded = true;
             uiUtil.showUpgradeReady(version, loadOrInstall);
         });
-    } else if (params.upgradeNeeded) {
+    }
+    if (params.upgradeNeeded) {
         var upgradeAlert = document.getElementById('upgradeAlert');
         if (upgradeAlert) upgradeAlert.style.display = 'block';
     }

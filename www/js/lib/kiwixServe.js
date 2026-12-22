@@ -2362,6 +2362,15 @@ function reportDownloadProgress (received, total) {
 }
 
 /**
+ * Reports whether an archive is currently being downloaded by the app
+ *
+ * @returns {Boolean} True if a download is in progress
+ */
+function isDownloading () {
+    return downloadSize > 0;
+}
+
+/**
  * (Re)populates the "Seeding ..." status line from the torrent's current status and makes it
  * visible, so the user can monitor an ongoing background seed whenever they open the Library
  * panel (which otherwise hides the line). Subsequent live onProgress events then keep it current
@@ -2405,6 +2414,7 @@ export default {
     requestXhttpData: requestXhttpData,
     getLibraryStartUrl: getLibraryStartUrl,
     reportDownloadProgress: reportDownloadProgress,
+    isDownloading: isDownloading,
     clearSeedingStatus: clearSeedingStatus,
     showSeedingStatus: showSeedingStatus
 };
