@@ -122,6 +122,8 @@ function runRequest (url, options) {
 
 describe('kiwixServe Gutenberg and video ZIM notices', function () {
     const gutenbergUrl = 'https://download.kiwix.org/zim/gutenberg/gutenberg_en_all_2025-11.zim.meta4';
+    const gutenbergBooksUrl = 'https://lb.download.kiwix.org/zim/books/gutenberg_ja_all_2026-11a.zim.meta4';
+    const otherBookUrl = 'https://lb.download.kiwix.org/zim/books/litterature-jeunesse-libre.fr_fr_all_2026-11.zim.meta4';
     const videosUrl = 'https://download.kiwix.org/zim/ted/ted_en_all_2025-11.zim.meta4';
 
     it('hides the Gutenberg Restricted-mode notice in ServiceWorker mode', function () {
@@ -133,6 +135,19 @@ describe('kiwixServe Gutenberg and video ZIM notices', function () {
     it('shows a closed-paragraph Gutenberg notice in Restricted mode', function () {
         const { panelBody } = runRequest(gutenbergUrl, { contentInjectionMode: 'jquery' });
         assert.match(panelBody.innerHTML, /<p>You can read Gutenberg books in this app[\s\S]*Restricted mode\.<\/p>/);
+    });
+
+    it('matches /zim/books/gutenberg_… links in Restricted mode only', function () {
+        const sw = runRequest(gutenbergBooksUrl, { contentInjectionMode: 'serviceworker' });
+        assert.doesNotMatch(sw.panelBody.innerHTML, /You can read Gutenberg books in this app/i);
+
+        const jq = runRequest(gutenbergBooksUrl, { contentInjectionMode: 'jquery' });
+        assert.match(jq.panelBody.innerHTML, /<p>You can read Gutenberg books in this app[\s\S]*Restricted mode\.<\/p>/);
+        assert.equal(jq.panelBody.style.whiteSpace, 'normal');
+        assert.equal(jq.panelBody.style.overflowWrap, 'break-word');
+
+        const other = runRequest(otherBookUrl, { contentInjectionMode: 'jquery' });
+        assert.doesNotMatch(other.panelBody.innerHTML, /You can read Gutenberg books in this app/i);
     });
 
     it('wraps prose inside #dl-panel-body when rendering metalink details', function () {

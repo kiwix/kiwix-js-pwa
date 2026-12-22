@@ -1465,7 +1465,7 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
                 bodyDoc += '<p>Please note if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for the videos using standard ZIM search or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.</p>\r\n';
             }
         }
-        if (/\/gutenberg\//i.test(URL) && isRestrictedMode) {
+        if (/\/(?:gutenberg\/|gutenberg_)/i.test(URL) && isRestrictedMode) {
             bodyDoc += '<p>You can read Gutenberg books in this app, but please note that if you cannot switch to Service Worker mode (see Configuration - Expert Settings) you will need to search for books using standard or wildcard ZIM search (e.g. \'.*quixote\') or by typing a space in search to show the ZIM Archive Index, because the ZIM\'s proprietary UI does not work in Restricted mode.</p>\r\n';
         }
         bodyDoc += '<h5';
