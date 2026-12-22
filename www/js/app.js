@@ -1107,13 +1107,25 @@ function checkPWAUpdate (noreload) {
             // There are no names if no Service Worker is in control, and another check may have completed while we were waiting
             if (!names || params.upgradeNeeded && !updateNow()) return;
             var version = names.app.replace(cache.APPCACHE.replace(params.appVersion, ''), '');
-            // DEV: This is a string comparison, like the check for new releases. The worker can be older than the page in developer mode
-            if (version <= params.appVersion) return;
+            // DEV: Don't test which version is higher, because we also have to load the new code if a release is rolled back
+            if (version === params.appVersion) {
+                settingsStore.removeItem('lastPWAUpdate');
+                return;
+            }
             var loadOrInstall = params.PWAInstalled ? 'install' : 'load';
             // We should check if user has allowed immediate update of PWA
             loadOrInstall = params.autoUpdatePWA ? 'load' : loadOrInstall;
             // Reloading would stop a download that is in progress
             if (!updateNow() && (noreload || kiwixServe.isDownloading())) loadOrInstall = 'deploy';
+            if (loadOrInstall === 'load' && params.autoUpdatePWA) {
+                // If we already reloaded for this version and still don't match the worker, reloading again won't help (e.g. in developer
+                // mode, when our code comes from the server and the worker has not been updated yet)
+                if (settingsStore.getItem('lastPWAUpdate') === version) {
+                    console.warn('The app was reloaded to update it to v' + version + ', but it is still running v' + params.appVersion);
+                    return;
+                }
+                settingsStore.setItem('lastPWAUpdate', version, Infinity);
+            }
             params.upgradeNeeded = true;
             uiUtil.showUpgradeReady(version, loadOrInstall);
         });

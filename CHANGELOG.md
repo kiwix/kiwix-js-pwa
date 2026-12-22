@@ -5,7 +5,7 @@
 * FIX: Endless boot loop in Safari on iOS 15, caused by the app reloading before the Service Worker had finished installing
 * ENHANCEMENT: If the Service Worker cannot take control of the app, the app now switches to Restricted mode for the session instead of reloading indefinitely
 * ENHANCEMENT: The app no longer needs to reload itself the first time it is launched in a browser
-* FIX: The banner announcing a new version of the PWA is no longer shown for a version that is older than the running app
+* FIX: The banner announcing a new version of the PWA is no longer shown when the app has already been updated
 * FIX: An update to the PWA is now announced or loaded only once it has been fully installed
 * FIX: After an upgrade, the Electron and NW.js apps now always load the new version without asking, if automatic updates are turned on
 * FIX: The links in the update banner are now legible in light mode
