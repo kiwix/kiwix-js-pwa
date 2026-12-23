@@ -5736,7 +5736,7 @@ function showZIMIndex (start, search) {
             var newHtml = '';
             for (var i = 0; i < dirEntryArray.length; i++) {
                 var dirEntry = dirEntryArray[i];
-                // NB Ensure you use double quotes for HTML attributes below - see comment in populateListOfArticles
+                // NB Ensure you use double quotes for HTML attributes below, because the encoded dirEntryId may contain bare apostrophes [kiwix-js #806]
                 newHtml += '\n<a  class="list-group-item" href="#" dirEntryId="' + encodeURIComponent(dirEntry.toStringId()) +
                     '" role="option">' + (appstate.search.searchUrlIndex ? dirEntry.namespace + '/' + dirEntry.url : '' + dirEntry.getTitleOrUrl()) + '</a>';
             }
