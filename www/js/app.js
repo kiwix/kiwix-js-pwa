@@ -5736,7 +5736,7 @@ function showZIMIndex (start, search) {
             var newHtml = '';
             for (var i = 0; i < dirEntryArray.length; i++) {
                 var dirEntry = dirEntryArray[i];
-                // NB Ensure you use double quotes for HTML attributes below - see comment in populateListOfArticles
+                // NB Ensure you use double quotes for HTML attributes below, because the encoded dirEntryId may contain bare apostrophes [kiwix-js #806]
                 newHtml += '\n<a  class="list-group-item" href="#" dirEntryId="' + encodeURIComponent(dirEntry.toStringId()) +
                     '" role="option">' + (appstate.search.searchUrlIndex ? dirEntry.namespace + '/' + dirEntry.url : '' + dirEntry.getTitleOrUrl()) + '</a>';
             }
@@ -5938,29 +5938,10 @@ function populateListOfArticles (dirEntryArray, reportingSearch) {
 
     if (stillSearching && reportingSearch.countReport) return;
     var articleListDiv = document.getElementById('articleList');
-    var articleListDivHtml = '';
     var listLength = dirEntryArray.length < reportingSearch.size ? dirEntryArray.length : reportingSearch.size;
-    for (var i = 0; i < listLength; i++) {
-        var dirEntry = dirEntryArray[i];
-        // NB We use encodeURIComponent rather than encodeURI here because we know that any question marks in the title are not querystrings,
-        // and should be encoded [kiwix-js #806]. DEV: be very careful if you edit the dirEntryId attribute below, because the contents must be
-        // inside double quotes (in the final HTML string), given that dirEntryStringId may contain bare apostrophes
-        // Info: encodeURIComponent encodes all characters except  A-Z a-z 0-9 - _ . ! ~ * ' ( )
-        var dirEntryStringId = encodeURIComponent(dirEntry.toStringId());
-        // DEV: Some titles may contain malformed HTML characters like '&lt;i>' for '<i>', so we transform only bold and italics for display
-        // @TODO: Remove when [openzim/mwoffliner #1797] is fixed
-        var dirEntryTitle = dirEntry.title || dirEntry.getTitleOrUrl();
-        dirEntryTitle = dirEntryTitle.replace(/&lt;([ib])>([^&]+)&lt;\/\1>/g, '<$1>$2</$1>');
-        // Make title bold if entry has a snippet
-        if (dirEntry.snippet) {
-            dirEntryTitle = '<strong>' + dirEntryTitle + '</strong>';
-        }
-        articleListDivHtml += '<a href="#" dirEntryId="' + dirEntryStringId +
-            '" class="list-group-item"" role="option">' + (reportingSearch.searchUrlIndex ? dirEntry.namespace + '/' + dirEntry.url : '' + dirEntryTitle) + '</a>';
-    }
-
-    // Set the innerHTML once
-    articleListDiv.innerHTML = articleListDivHtml;
+    // Build only the article links first, with the titles as text so that they are never parsed as HTML [kiwix-js #1610]
+    articleListDiv.innerHTML = '';
+    articleListDiv.appendChild(uiUtil.createArticleListLinks(dirEntryArray, listLength, reportingSearch.searchUrlIndex));
 
     // Now add snippets and event listeners in a single loop
     var articleLinks = articleListDiv.querySelectorAll('a[dirEntryId]');
