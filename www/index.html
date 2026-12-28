@@ -1300,6 +1300,12 @@
                                         <span class="checkmark"></span>
                                         <b>Reopen last-visited page</b> on next app launch (<i>turn off if researching sensitive topics</i>)
                                     </label>
+                                    <label class="checkbox" title="Keeps a list of the last 50 articles you opened in each archive, on this device only, for up to 10 archives. Click in the empty search field to see the most recent ones for the loaded archive, up to the maximum number of search results you have chosen. Turning this off, or clicking Clear history, deletes the lists for all archives.">
+                                        <input type="checkbox" name="recordArticleHistory" id="recordArticleHistoryCheck">
+                                        <span class="checkmark"></span>
+                                        <b>Remember recently visited articles</b> (<i>shown when you click in the empty search field</i>)
+                                    </label>
+                                    <p><button id="btnClearArticleHistory" type="button" class="btn btn-sm btn-inline" style="border-color: gray">Clear history</button></p>
                                     <label class="checkbox" title="Prevents accidental navigation to external sites (and avoids some side-effects that can compromise the UI).">
                                         <input type="checkbox" name="openExternalLinksInNewTabs" id="openExternalLinksInNewTabsCheck" checked>
                                         <span class="checkmark"></span>
