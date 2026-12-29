@@ -7642,8 +7642,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
         var i;
         // Dirty patches that improve performance or layout with Wikimedia ZIMs. DEV: review regularly and remove when no longer needed.
         if (appstate.wikimediaZimLoaded && params.cssCache) {
-            // Reduce weight of unused JS archives for mediawiki ZIMs and troublesome JS in mobile-html endpoint ZIMs. This patch also removes mediawiki.page.ready.js which breakds the iframe kiwix-js #972
-            htmlArticle = htmlArticle.replace(/<script\b[^<]+src=["'][^"']*(mediawiki|wikimedia|jquery|configvars|startup|visibilitytoggles|site|enhancements|scribunto|ext\.math|\.player|webp(?:Handler|Hero))[^"']*\.js\b[^<]+<\/script>/gi, '');
+            // Remove unused or troublesome JS from mediawiki ZIMs and mobile-html endpoint ZIMs
+            htmlArticle = uiUtil.removeWikimediaScripts(htmlArticle);
             // Hide title on landing pages
             if (params.isLandingPage) {
                 // Remove the main title if it contains kiwix or popo
@@ -8233,11 +8233,7 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
         if (params.displayHiddenBlockElements && settingsStore.getItem('appVersion') === params.appVersion &&
           !(/UWP/.test(params.appType) && appstate.target !== 'iframe')) {
             setTimeout(function () {
-                if (appstate.wikimediaZimLoaded || params.displayHiddenBlockElements === true) {
-                    // Do nothing if user selected auto and we're displaying mobile style and all sections are closed
-                    if (params.displayHiddenBlockElements === 'auto' && appstate.zimThemeType !== 'mobile' && params.cssSource !== 'desktop' && !params.openAllSections) return;
-                    displayHiddenBlockElements(articleWindow, articleDocument);
-                }
+                if (shouldDisplayHiddenBlockElements()) displayHiddenBlockElements(articleWindow, articleDocument);
             }, 1200);
         }
 
@@ -8687,6 +8683,16 @@ function addListenersToLink (a, href, baseUrl) {
 }
 
 /**
+ * Checks whether the user's settings and the type of archive allow hidden block elements to be displayed
+ * @returns {Boolean} True if displayHiddenBlockElements() should be run on the current article
+ */
+function shouldDisplayHiddenBlockElements () {
+    if (params.displayHiddenBlockElements !== 'auto') return params.displayHiddenBlockElements;
+    // Do nothing if user selected auto and we're displaying mobile style and all sections are closed
+    return appstate.wikimediaZimLoaded && (appstate.zimThemeType === 'mobile' || params.cssSource === 'desktop' || params.openAllSections);
+}
+
+/**
  * Unhides all hidden divs or tables, for use in Wikimedia mobile display style, which hides some crucial
  * elements that users want optionally to be able to access
  */
@@ -8694,6 +8700,8 @@ function displayHiddenBlockElements (win, doc) {
     if (!doc) return;
     console.debug('Searching for hidden block elements to display...');
     Array.prototype.slice.call(doc.querySelectorAll('table, div')).forEach(function (element) {
+        // Leave the content of collapsible boxes to Wikimedia's script, if it is running, or else they can't be closed [kiwix-js-pwa #1058]
+        if (/\bmw-collapsible-content\b/.test(element.className) && /\bmw-made-collapsible\b/.test(element.parentNode.className)) return;
         if (win.getComputedStyle(element).display === 'none') {
             element.style.setProperty('display', 'block', 'important');
             if (!params.noHiddenElementsWarning) {
@@ -8718,6 +8726,17 @@ function displayHiddenBlockElements (win, doc) {
     // Ensure images are picked up by lazy loading
     win.scrollBy(0, 5);
     win.scrollBy(0, -5);
+    // The mobile style hides navboxes only on narrow screens, so we have to look again if the window becomes narrower, e.g. on rotation
+    // DEV: Keep this breakpoint the same as the one for .navbox in style-mobile.css. The width can be 0 while the article is hidden
+    var isNarrow = function () { return win.innerWidth > 0 && win.innerWidth < 768; };
+    // In Restricted mode, the window is reused for every article, so we add the listener only once, and it looks up the current document
+    if (win.wasNarrow === undefined) {
+        win.addEventListener('resize', function () {
+            if (isNarrow() && !win.wasNarrow && shouldDisplayHiddenBlockElements()) displayHiddenBlockElements(win, win.document);
+            win.wasNarrow = isNarrow();
+        });
+    }
+    win.wasNarrow = isNarrow();
 }
 
 var dropup = document.getElementById('dropup');

@@ -3,6 +3,10 @@
 ## Unreleased
 
 * REGRESSION: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
+* REGRESSION: Collapsible boxes and sortable tables now work in current Wikipedia archives
+* FIX: In the in-app library, notices about using Gutenberg and video archives in Restricted mode are now shown only in that mode, and long text and links on the download page now wrap
+* FIX: The Electron app now always loads its window from its own port, even if its usual port is already in use when it starts
+* FIX: In mobile style, elements shown by "Display hidden block elements" no longer disappear when the window becomes narrower
 
 ## Interim release 3.9.62
 
