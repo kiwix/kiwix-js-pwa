@@ -6364,6 +6364,14 @@ function articleLoader (entry, mimeType) {
         if (doc) {
             var replayIframe = doc.getElementById('replay_iframe');
             if (!replayIframe) return;
+            // Record each article the replay frame loads when it has loaded, because articleLoadedSW (below) is only run if this
+            // function happens to be called after the new document has loaded, which isn't always the case
+            if (!replayIframe.recordsArticleHistory) {
+                replayIframe.recordsArticleHistory = true;
+                replayIframe.addEventListener('load', function () {
+                    if (replayIframe.contentWindow) recordLoadedDocument(replayIframe.contentWindow);
+                });
+            }
             // Add a failsafe to ensure that the iframe is displayed after 1.5 seconds
             if (replayIframe.timeout) clearTimeout(replayIframe.timeout);
             replayIframe.timeout = setTimeout(function () {
@@ -6618,6 +6626,21 @@ function kickMasonryRelayout (win) {
 // The location of the last document processed by articleLoadedSW, so that a document is only added to the recently visited articles once
 var lastLoadedArticleLocation = '';
 
+/**
+ * Records the visit to the document loaded in the given window. For classic Zimit, this runs both when #replay_iframe has loaded and
+ * from articleLoadedSW, and articleLoadedSW also runs again for the document already displayed when the user opens an article in a
+ * new tab or window, so we only record a document whose location has changed, or else it would move back above the article opened
+ * there. The archive's home page is left out by recordVisitedArticle
+ * @param {Window} win The window of the loaded document
+ */
+function recordLoadedDocument (win) {
+    var loadedLocation = win.location.href;
+    if (params.recordArticleHistory && loadedLocation !== lastLoadedArticleLocation) {
+        recordVisitedArticle(getZimUrlFromLocation(win.location), win.document.title);
+    }
+    lastLoadedArticleLocation = loadedLocation;
+}
+
 // The main article loader for Service Worker mode
 var articleLoadedSW = function (dirEntry, container) {
     // console.debug('Checking if article loaded... ' + loaded);
@@ -6743,14 +6766,8 @@ var articleLoadedSW = function (dirEntry, container) {
             if (params.useLibzim) attachPopoverTriggerEvents(articleWindow);
         }
         // Record the visit from the document that has just loaded, which is never a frame embedded in the article. For classic Zimit,
-        // this is #replay_iframe, whose location has the ReplayWorker's form, whereas dirEntry may be the last asset requested.
-        // This function also runs again for the document already displayed when the user opens an article in a new tab or window,
-        // so we only record a document whose location has changed, or else it would move back above the article opened there
-        var loadedLocation = articleWindow.location.href;
-        if (params.recordArticleHistory && !params.isLandingPage && loadedLocation !== lastLoadedArticleLocation) {
-            recordVisitedArticle(getZimUrlFromLocation(articleWindow.location), doc.title);
-        }
-        lastLoadedArticleLocation = loadedLocation;
+        // this is #replay_iframe, whose location has the ReplayWorker's form, whereas dirEntry may be the last asset requested
+        if (!params.isLandingPage) recordLoadedDocument(articleWindow);
         params.isLandingPage = false;
     } else if (unhideArticleTries > 0) {
         // If we havent' loaded a text-type document, we probably haven't finished loading
