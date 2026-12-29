@@ -3,6 +3,7 @@
 ## Unreleased
 
 * REGRESSION: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
+* REGRESSION: Collapsible boxes and sortable tables now work in current Wikipedia archives
 
 ## Interim release 3.9.62
 
