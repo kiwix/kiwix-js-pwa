@@ -1734,6 +1734,44 @@ function handleTitleClick (event, findDirEntryCallback) {
 }
 
 /**
+ * Creates the links of the search results list. Titles are set as text, so that a title containing angle brackets
+ * (e.g. `<video>`) is shown in full instead of being parsed as HTML [kiwix-js #1610]
+ * @param {Array} entriesArray Array of directory entries
+ * @param {Number} length Number of items to process
+ * @param {Boolean} searchUrlIndex Whether to show the namespace and URL of each entry instead of its title
+ * @returns {DocumentFragment} A fragment containing one link per directory entry
+ */
+function createArticleListLinks (entriesArray, length, searchUrlIndex) {
+    var fragment = document.createDocumentFragment();
+    for (var i = 0; i < length; i++) {
+        var dirEntry = entriesArray[i];
+        var link = document.createElement('a');
+        link.setAttribute('href', '#');
+        // NB We use encodeURIComponent rather than encodeURI here because we know that any question marks in the title are not querystrings,
+        // and should be encoded [kiwix-js #806]
+        // Info: encodeURIComponent encodes all characters except  A-Z a-z 0-9 - _ . ! ~ * ' ( )
+        link.setAttribute('dirEntryId', encodeURIComponent(dirEntry.toStringId()));
+        link.className = 'list-group-item';
+        link.setAttribute('role', 'option');
+        if (searchUrlIndex) {
+            link.textContent = dirEntry.namespace + '/' + dirEntry.url;
+        } else {
+            // Some older Wikimedia archives have malformed tags in their titles, e.g. '&lt;i>Nature&lt;/i>' [openzim/mwoffliner #1797]
+            var title = (dirEntry.title || dirEntry.getTitleOrUrl()).replace(/&lt;([ib])>([^&]+)&lt;\/\1>/g, '$2');
+            var titleParent = link;
+            // Make title bold if entry has a snippet
+            if (dirEntry.snippet) {
+                titleParent = document.createElement('strong');
+                link.appendChild(titleParent);
+            }
+            titleParent.textContent = title;
+        }
+        fragment.appendChild(link);
+    }
+    return fragment;
+}
+
+/**
  * Creates and inserts snippet elements for search results
  * @param {Array} entriesArray Array of directory entries
  * @param {NodeList} links The article link elements
@@ -2069,6 +2107,7 @@ export default {
     getHistoryShortcut: getHistoryShortcut,
     closestAnchorEnclosingElement: closestAnchorEnclosingElement,
     handleTitleClick: handleTitleClick,
+    createArticleListLinks: createArticleListLinks,
     createSnippetElements: createSnippetElements,
     toggleSnippet: toggleSnippet,
     removeWikimediaScripts: removeWikimediaScripts,
