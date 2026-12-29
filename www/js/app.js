@@ -5622,7 +5622,7 @@ function onKeyUpPrefix (evt) {
             appstate.tempPrefix = prefix.value;
             document.getElementById('searchArticles').click();
         } else if (prefix.value === '' && document.activeElement === prefix && isArticleHistoryOn() && articleHistory.getEntries().length) {
-            // The user has turned history on and has deleted the search text, so we cancel any search and show the recently visited articles instead.
+            // History is on and the user has deleted the search text, so we cancel any search and show the recently visited articles instead.
             // With history off, or with nothing to show, the search results stay available until a new search is started
             appstate.tempPrefix = '';
             appstate.search.status = 'cancelled';
@@ -9008,7 +9008,7 @@ function getZimUrlFromLocation (location) {
 }
 
 /**
- * Adds an article to the list of recently visited articles for the loaded archive (if the user has turned this on).
+ * Adds an article to the list of recently visited articles for the loaded archive (unless the user has turned this off).
  * A redirect is recorded as its target, so that an article only appears once whichever backend loaded it, and only
  * HTML documents are recorded. The archive's home page is not added, because the Home button already opens it
  * @param {String} path The ZIM URL of the document the user navigated to
@@ -9051,7 +9051,8 @@ function recordVisitedArticle (path, title, dirEntry) {
  */
 function isArticleHistoryOn () {
     if (params.storeType === 'local_storage' || params.storeType === 'cookie') {
-        var isOn = settingsStore.getItem('recordArticleHistory') === 'true';
+        // History is on by default, so it only counts as off if the user has turned it off
+        var isOn = settingsStore.getItem('recordArticleHistory') !== 'false';
         if (isOn !== params.recordArticleHistory) {
             params.recordArticleHistory = isOn;
             document.getElementById('recordArticleHistoryCheck').checked = isOn;
