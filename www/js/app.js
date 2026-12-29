@@ -2533,20 +2533,23 @@ document.getElementById('recordArticleHistoryCheck').addEventListener('change', 
     params.recordArticleHistory = e.target.checked;
     settingsStore.setItem('recordArticleHistory', params.recordArticleHistory, Infinity);
     // For privacy, turning history off also deletes the list that has been kept so far
-    if (!params.recordArticleHistory) articleHistory.clear();
+    if (!params.recordArticleHistory) clearArticleHistory();
 });
 document.getElementById('btnClearArticleHistory').addEventListener('click', function () {
-    articleHistory.clear();
+    clearArticleHistory();
 });
-// The user may turn history off or clear it in another tab, so we keep the setting and any list on display in step with that tab
+// The user may turn history off or clear it in another tab or instance of the app, so we keep the setting and any list of recently
+// visited articles in step with it. The links are removed even when the list is hidden, as otherwise Enter in the search field
+// would still open the first one
 window.addEventListener('storage', function (e) {
     if (e.key !== null && e.key !== params.keyPrefix + 'recordArticleHistory' && e.key !== params.keyPrefix + 'articleHistory') return;
     isArticleHistoryOn();
-    if (document.getElementById('articleListWithHeader').style.display === 'none' || !document.querySelector('#articleList [data-history-path]')) return;
-    if (params.recordArticleHistory && articleHistory.getEntries().length) {
+    if (!params.recordArticleHistory || !articleHistory.getEntries().length) {
+        // The history has been cleared or turned off there, so the article displayed here can be recorded again
+        lastLoadedArticleLocation = '';
+        removeArticleHistoryLinks();
+    } else if (document.getElementById('articleListWithHeader').style.display !== 'none' && document.querySelector('#articleList [data-history-path]')) {
         showArticleHistory();
-    } else {
-        document.getElementById('articleListWithHeader').style.display = 'none';
     }
 });
 document.getElementById('allowHTMLExtractionCheck').addEventListener('click', function (e) {
@@ -6767,7 +6770,13 @@ var articleLoadedSW = function (dirEntry, container) {
         }
         // Record the visit from the document that has just loaded, which is never a frame embedded in the article. For classic Zimit,
         // this is #replay_iframe, whose location has the ReplayWorker's form, whereas dirEntry may be the last asset requested
-        if (!params.isLandingPage) recordLoadedDocument(articleWindow);
+        // The landing page isn't recorded, but its location is kept, so that the article opened from it next is recorded even if it was
+        // the one displayed before
+        if (params.isLandingPage) {
+            lastLoadedArticleLocation = articleWindow.location.href;
+        } else {
+            recordLoadedDocument(articleWindow);
+        }
         params.isLandingPage = false;
     } else if (unhideArticleTries > 0) {
         // If we havent' loaded a text-type document, we probably haven't finished loading
@@ -9045,8 +9054,9 @@ function recordVisitedArticle (path, title, dirEntry) {
 }
 
 /**
- * Says whether the user has turned history on. The setting is read again from the settings store, because the user may have
- * changed it in another tab, and if it has been turned off there, the list that this tab holds in memory is deleted as well
+ * Says whether history is on, as it is unless the user has turned it off. The setting is read again from the settings store, because
+ * the user may have changed it in another tab, and if it has been turned off there, the list that this tab holds in memory is deleted
+ * as well, with any links to it
  * @returns {Boolean} True if history is on
  */
 function isArticleHistoryOn () {
@@ -9056,22 +9066,48 @@ function isArticleHistoryOn () {
         if (isOn !== params.recordArticleHistory) {
             params.recordArticleHistory = isOn;
             document.getElementById('recordArticleHistoryCheck').checked = isOn;
-            if (!isOn) articleHistory.clear();
+            if (!isOn) clearArticleHistory();
         }
     }
     return params.recordArticleHistory;
 }
 
 /**
- * Shows the list of recently visited articles in place of the search results, if the user has turned this on
- * and the list is not empty
+ * Deletes the lists of recently visited articles for all archives and removes any links to them, when the user clears the history
+ * or turns it off. The article displayed now can then be recorded again when it is next opened
+ */
+function clearArticleHistory () {
+    articleHistory.clear();
+    removeArticleHistoryLinks();
+    lastLoadedArticleLocation = '';
+}
+
+/**
+ * Removes the links to the recently visited articles from #articleList and hides the list, so that a history that has been cleared
+ * or turned off, in this or another instance of the app, can't be opened again with Enter in the search field. Ordinary search
+ * results are left alone
+ */
+function removeArticleHistoryLinks () {
+    var articleList = document.getElementById('articleList');
+    if (!articleList.querySelector('[data-history-path]')) return;
+    while (articleList.firstChild) articleList.removeChild(articleList.firstChild);
+    document.getElementById('articleListHeaderMessage').textContent = '';
+    document.getElementById('articleListWithHeader').style.display = 'none';
+}
+
+/**
+ * Shows the list of recently visited articles in place of the search results, if history is on and the list is not empty
  */
 function showArticleHistory () {
-    if (!isArticleHistoryOn()) return;
     // Show no more entries than the user has chosen for search results. All the stored entries are kept, so that lowering
     // that setting doesn't delete any history
-    var entries = articleHistory.getEntries().slice(0, params.maxSearchResultsSize);
-    if (!entries.length || !appstate.selectedArchive || !appstate.selectedArchive.isReady()) return;
+    var entries = isArticleHistoryOn() ? articleHistory.getEntries().slice(0, params.maxSearchResultsSize) : [];
+    // The list may have been cleared in another instance of the app without this one being told, so any links still here are removed
+    if (!entries.length) {
+        removeArticleHistoryLinks();
+        return;
+    }
+    if (!appstate.selectedArchive || !appstate.selectedArchive.isReady()) return;
     var articleList = document.getElementById('articleList');
     while (articleList.firstChild) articleList.removeChild(articleList.firstChild);
     document.getElementById('articleListHeaderMessage').textContent = 'Recently visited articles';
