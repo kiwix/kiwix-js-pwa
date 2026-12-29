@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* FIX: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
+
 ## Interim release 3.9.62
 
 * FIX: Endless boot loop in Safari on iOS 15, caused by the app reloading before the Service Worker had finished installing
