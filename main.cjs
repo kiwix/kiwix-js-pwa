@@ -172,6 +172,9 @@ const regexpKiwixTorrentUrl = /^https?:\/\/(?:[a-z0-9-]+\.)*kiwix\.org\/[^?#]+\.
 const TORRENT_IN_PROGRESS_KEY = 'torrentInProgress';
 
 app.commandLine.appendSwitch('enable-experimental-web-platform-features');
+// The server is bound to an IPv4 address, but 'localhost' can also resolve to ::1, where another program may be using the same
+// port: always resolve it to the address we bind to, so that the window cannot be loaded from the wrong port
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP localhost 127.0.0.1');
 
 contextMenu({
     labels: {
@@ -639,7 +642,10 @@ app.whenReady().then(() => {
             app.quit();
             return;
         }
-        expressServer = server.listen(serverPort, binding, () => {
+        expressServer = server.listen(serverPort, binding, (err) => {
+            // Express 5 also calls this callback if listening fails, e.g. because the port is taken: nothing is bound then,
+            // and the 'error' listener below deals with it
+            if (err) return;
             console.log(`Server running on port ${serverPort} bound to ${binding}`);
             // Record the port actually bound, which differs from the stored one if that was taken: the window is loaded
             // from this port, and restartServer rebinds to it, so neither may be left pointing at another program's server
