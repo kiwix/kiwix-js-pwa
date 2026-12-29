@@ -41,6 +41,7 @@ import kiwixServe from './lib/kiwixServe.js';
 import torrentClient from './lib/torrentClient.js';
 import updater from './lib/updater.js';
 import resetApp from './lib/resetApp.js';
+import articleHistory from './lib/articleHistory.js';
 
 // Import stylesheets programmatically
 // document.adoptedStyleSheets = [styles, bootstrap];
@@ -294,7 +295,9 @@ prefix.addEventListener('keydown', function (e) {
         if (!activeElement) return;
         // If user presses Enter or Right arrow, read the dirEntry or open snippet
         if (/Enter|Right|Left/.test(e.key)) {
-            if (/Enter/.test(e.key) && activeElement.classList.contains('hover') && !activeElement.classList.contains('snippet-container')) {
+            if (/Enter/.test(e.key) && activeElement.classList.contains('hover') && activeElement.hasAttribute('data-history-path')) {
+                goToHistoryEntry(activeElement.getAttribute('data-history-path'));
+            } else if (/Enter/.test(e.key) && activeElement.classList.contains('hover') && !activeElement.classList.contains('snippet-container')) {
                 var dirEntryId = activeElement.getAttribute('dirEntryId');
                 findDirEntryFromDirEntryIdAndLaunchArticleRead(decodeURIComponent(dirEntryId));
             } else if (activeElement.classList.contains('snippet-container')) {
@@ -349,7 +352,7 @@ prefix.addEventListener('keyup', function (e) {
         }
     }
 });
-// Restore the search results if user goes back into prefix field
+// Restore the search results if user goes back into prefix field, or show the recently visited articles if it is empty
 prefix.addEventListener('focus', function () {
     var val = prefix.value;
     if (/^\s/.test(val)) {
@@ -357,6 +360,8 @@ prefix.addEventListener('focus', function () {
         prefix.value = '';
     } else if (val !== '') {
         document.getElementById('articleListWithHeader').style.display = '';
+    } else {
+        showArticleHistory();
     }
     scrollbox.style.position = 'absolute';
     var headerHeight = document.getElementById('top').getBoundingClientRect().height;
@@ -2524,6 +2529,26 @@ document.getElementById('showPopoverPreviewsCheck').addEventListener('change', f
     settingsStore.setItem('showPopoverPreviews', params.showPopoverPreviews, Infinity);
     params.themeChanged = true;
 });
+document.getElementById('recordArticleHistoryCheck').addEventListener('change', function (e) {
+    params.recordArticleHistory = e.target.checked;
+    settingsStore.setItem('recordArticleHistory', params.recordArticleHistory, Infinity);
+    // For privacy, turning history off also deletes the list that has been kept so far
+    if (!params.recordArticleHistory) articleHistory.clear();
+});
+document.getElementById('btnClearArticleHistory').addEventListener('click', function () {
+    articleHistory.clear();
+});
+// The user may turn history off or clear it in another tab, so we keep the setting and any list on display in step with that tab
+window.addEventListener('storage', function (e) {
+    if (e.key !== null && e.key !== params.keyPrefix + 'recordArticleHistory' && e.key !== params.keyPrefix + 'articleHistory') return;
+    isArticleHistoryOn();
+    if (document.getElementById('articleListWithHeader').style.display === 'none' || !document.querySelector('#articleList [data-history-path]')) return;
+    if (params.recordArticleHistory && articleHistory.getEntries().length) {
+        showArticleHistory();
+    } else {
+        document.getElementById('articleListWithHeader').style.display = 'none';
+    }
+});
 document.getElementById('allowHTMLExtractionCheck').addEventListener('click', function (e) {
     params.allowHTMLExtraction = e.target.checked;
     var alertMessage = '';
@@ -3687,6 +3712,9 @@ function initServiceWorkerMessaging () {
                     handleMessageChannelMessage(event);
                 }
             }
+        } else if (event.data.action === 'documentNavigation') {
+            // The user has opened a page in a new tab or window, which this window's article loaders don't see
+            if (params.recordArticleHistory && appstate.selectedArchive) recordVisitedArticle(getZimUrlFromLocation(new URL(event.data.url)));
         } else if (event.data.msg_type) {
             // Messages received from the ReplayWorker
             if (event.data.msg_type === 'colAdded') {
@@ -5185,6 +5213,8 @@ function archiveReadyCallback (archive) {
     articleContainer.kiwixType = 'iframe';
     articleWindow = articleContainer.contentWindow;
     uiUtil.clearSpinner();
+    // Use the list of recently visited articles that belongs to this archive
+    articleHistory.setArchive(archive.file.name);
     // When a new ZIM is loaded, we turn this flag to null, so that we don't get false positive attempts to use the Worker
     // It will be defined as false or true when the first article is loaded
     appstate.isReplayWorkerAvailable = null;
@@ -5591,6 +5621,14 @@ function onKeyUpPrefix (evt) {
         if (prefix.value && prefix.value.length > 0) {
             appstate.tempPrefix = prefix.value;
             document.getElementById('searchArticles').click();
+        } else if (prefix.value === '' && document.activeElement === prefix && isArticleHistoryOn() && articleHistory.getEntries().length) {
+            // The user has turned history on and has deleted the search text, so we cancel any search and show the recently visited articles instead.
+            // With history off, or with nothing to show, the search results stay available until a new search is started
+            appstate.tempPrefix = '';
+            appstate.search.status = 'cancelled';
+            appstate.search.prefix = '';
+            uiUtil.clearSpinner();
+            showArticleHistory();
         }
     }, 1000);
 }
@@ -6577,6 +6615,9 @@ function kickMasonryRelayout (win) {
     }, 1500);
 }
 
+// The location of the last document processed by articleLoadedSW, so that a document is only added to the recently visited articles once
+var lastLoadedArticleLocation = '';
+
 // The main article loader for Service Worker mode
 var articleLoadedSW = function (dirEntry, container) {
     // console.debug('Checking if article loaded... ' + loaded);
@@ -6701,6 +6742,15 @@ var articleLoadedSW = function (dirEntry, container) {
             // individual anchors: instead we attach delegated listeners to the article window [kiwix-js #1336]
             if (params.useLibzim) attachPopoverTriggerEvents(articleWindow);
         }
+        // Record the visit from the document that has just loaded, which is never a frame embedded in the article. For classic Zimit,
+        // this is #replay_iframe, whose location has the ReplayWorker's form, whereas dirEntry may be the last asset requested.
+        // This function also runs again for the document already displayed when the user opens an article in a new tab or window,
+        // so we only record a document whose location has changed, or else it would move back above the article opened there
+        var loadedLocation = articleWindow.location.href;
+        if (params.recordArticleHistory && !params.isLandingPage && loadedLocation !== lastLoadedArticleLocation) {
+            recordVisitedArticle(getZimUrlFromLocation(articleWindow.location), doc.title);
+        }
+        lastLoadedArticleLocation = loadedLocation;
         params.isLandingPage = false;
     } else if (unhideArticleTries > 0) {
         // If we havent' loaded a text-type document, we probably haven't finished loading
@@ -7523,6 +7573,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
 
     // Since page has been successfully loaded, store it in the browser history
     if (params.contentInjectionMode === 'jquery') pushBrowserHistoryState(dirEntry.namespace + '/' + dirEntry.url);
+    // In Service Worker mode, the visit is recorded once the document has loaded (see articleLoadedSW)
+    if (params.contentInjectionMode === 'jquery' && !params.isLandingPage) recordVisitedArticle(dirEntry.namespace + '/' + dirEntry.url, '', dirEntry);
     // Store for fast retrieval
     params.lastPageVisit = dirEntry.namespace + '/' + dirEntry.url + '@kiwixKey@' + appstate.selectedArchive.file.name;
     settingsStore.setItem('lastPageVisit', (params.rememberLastPage ? params.lastPageVisit : ''), Infinity);
@@ -8920,6 +8972,127 @@ function pushBrowserHistoryState (title, titleSearch) {
     } catch (error) {
         history.pushState(stateObj, stateLabel, window.location.pathname);
     }
+}
+
+/**
+ * Gets the ZIM URL (namespace and url) of a document displayed in ServiceWorker mode from its location
+ * @param {Location|URL} location The location of the document
+ * @returns {String|null} The ZIM URL, or null if the document is not in the loaded archive
+ */
+function getZimUrlFromLocation (location) {
+    var archive = appstate.selectedArchive;
+    var parts = /\/([^/]+)\/([-ABCIJMUVWX]\/.+)$/.exec(location.pathname);
+    if (!parts || !archive || decodeURIComponent(parts[1]) !== archive.file.name) return null;
+    if (archive.zimType !== 'zimit') return decodeURIComponent(parts[2]);
+    // Classic Zimit archives store their URLs encoded and with any querystring. The document in #replay_iframe, and a link opened
+    // in a new tab from the browser's context menu, have the ReplayWorker's form (e.g. C/A/mp_/https://iep.utm.edu/), so we turn
+    // it into the ZIM URL form (C/A/iep.utm.edu/)
+    return parts[2].replace(/^((?:[-ABCIJMUVWX]\/)+)mp_\/[a-z]+:\/\//i, '$1') + location.search;
+}
+
+/**
+ * Adds an article to the list of recently visited articles for the loaded archive (if the user has turned this on).
+ * A redirect is recorded as its target, so that an article only appears once whichever backend loaded it, and only
+ * HTML documents are recorded. The archive's home page is not added, because the Home button already opens it
+ * @param {String} path The ZIM URL of the document the user navigated to
+ * @param {String} title Optional title of the displayed document (if empty, the title of the dirEntry is used)
+ * @param {DirEntry} dirEntry Optional dirEntry of the displayed article, if already known, which saves looking it up again
+ */
+function recordVisitedArticle (path, title, dirEntry) {
+    if (!params.recordArticleHistory || !path) return;
+    var archive = appstate.selectedArchive;
+    // DEV: When the dirEntry isn't known, this lookup uses the JS reader even when libzim is serving the content, which works
+    // because the JS reader is always loaded
+    var lookup = dirEntry ? Promise.resolve(dirEntry) : archive.getDirEntryByPath(path);
+    lookup.then(function (dirEntry) {
+        if (dirEntry && dirEntry.isRedirect()) {
+            return new Promise(function (resolve) {
+                archive.resolveRedirect(dirEntry, resolve);
+            });
+        }
+        return dirEntry;
+    }).then(function (dirEntry) {
+        // Check the user hasn't opened another archive in the meantime
+        if (!dirEntry || archive !== appstate.selectedArchive || !/\bx?html/i.test(dirEntry.getMimetype())) return;
+        var zimUrl = dirEntry.namespace + '/' + dirEntry.url;
+        // For classic Zimit archives, the main-page entry is only a loader page, so we also compare the real start page
+        var homePages = [archive.landingPageUrl, archive.zimitStartPage].map(function (url) {
+            return url ? url.replace(/\/$/, '') : url;
+        });
+        // The user may have turned history off in another tab in the meantime
+        if (~homePages.indexOf(zimUrl.replace(/\/$/, '')) || !isArticleHistoryOn()) return;
+        articleHistory.record(zimUrl, title || dirEntry.getTitleOrUrl());
+    }).catch(function (err) {
+        console.warn('Could not record the visit to', path, err);
+    });
+}
+
+/**
+ * Says whether the user has turned history on. The setting is read again from the settings store, because the user may have
+ * changed it in another tab, and if it has been turned off there, the list that this tab holds in memory is deleted as well
+ * @returns {Boolean} True if history is on
+ */
+function isArticleHistoryOn () {
+    if (params.storeType === 'local_storage' || params.storeType === 'cookie') {
+        var isOn = settingsStore.getItem('recordArticleHistory') === 'true';
+        if (isOn !== params.recordArticleHistory) {
+            params.recordArticleHistory = isOn;
+            document.getElementById('recordArticleHistoryCheck').checked = isOn;
+            if (!isOn) articleHistory.clear();
+        }
+    }
+    return params.recordArticleHistory;
+}
+
+/**
+ * Shows the list of recently visited articles in place of the search results, if the user has turned this on
+ * and the list is not empty
+ */
+function showArticleHistory () {
+    if (!isArticleHistoryOn()) return;
+    // Show no more entries than the user has chosen for search results. All the stored entries are kept, so that lowering
+    // that setting doesn't delete any history
+    var entries = articleHistory.getEntries().slice(0, params.maxSearchResultsSize);
+    if (!entries.length || !appstate.selectedArchive || !appstate.selectedArchive.isReady()) return;
+    var articleList = document.getElementById('articleList');
+    while (articleList.firstChild) articleList.removeChild(articleList.firstChild);
+    document.getElementById('articleListHeaderMessage').textContent = 'Recently visited articles';
+    entries.forEach(function (entry, i) {
+        var link = document.createElement('a');
+        link.href = '#';
+        link.className = 'list-group-item' + (i === 0 ? ' hover' : '');
+        link.setAttribute('role', 'option');
+        link.setAttribute('data-history-path', entry.path);
+        // We use a text node so that a title from the ZIM is never interpreted as HTML
+        link.appendChild(document.createTextNode(entry.title));
+        var time = document.createElement('small');
+        time.className = 'text-muted float-right';
+        time.textContent = new Date(entry.time).toLocaleString();
+        link.appendChild(time);
+        // We have to use mousedown instead of click, as otherwise the blur event of the search box hides the list first
+        link.addEventListener('mousedown', function (e) {
+            e.preventDefault();
+            goToHistoryEntry(entry.path);
+        });
+        articleList.appendChild(link);
+    });
+    document.getElementById('articleListWithHeader').style.display = '';
+    var headerHeight = document.getElementById('top').getBoundingClientRect().height;
+    var footerHeight = document.getElementById('footer').getBoundingClientRect().height;
+    scrollbox.style.height = window.innerHeight - headerHeight - footerHeight + 'px';
+}
+
+/**
+ * Opens an article from the list of recently visited articles
+ * @param {String} path The ZIM path of the article
+ */
+function goToHistoryEntry (path) {
+    document.getElementById('articleListWithHeader').style.display = 'none';
+    document.getElementById('articleContent').contentWindow.focus();
+    // Ensure the article is displayed in the iframe, not a new window or tab
+    appstate.target = 'iframe';
+    params.isLandingPage = false;
+    goToArticle(path);
 }
 
 /**
