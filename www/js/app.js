@@ -7641,8 +7641,8 @@ function displayArticleContentInContainer (dirEntry, htmlArticle) {
         var i;
         // Dirty patches that improve performance or layout with Wikimedia ZIMs. DEV: review regularly and remove when no longer needed.
         if (appstate.wikimediaZimLoaded && params.cssCache) {
-            // Reduce weight of unused JS archives for mediawiki ZIMs and troublesome JS in mobile-html endpoint ZIMs. This patch also removes mediawiki.page.ready.js which breakds the iframe kiwix-js #972
-            htmlArticle = htmlArticle.replace(/<script\b[^<]+src=["'][^"']*(mediawiki|wikimedia|jquery|configvars|startup|visibilitytoggles|site|enhancements|scribunto|ext\.math|\.player|webp(?:Handler|Hero))[^"']*\.js\b[^<]+<\/script>/gi, '');
+            // Remove unused or troublesome JS from mediawiki ZIMs and mobile-html endpoint ZIMs
+            htmlArticle = uiUtil.removeWikimediaScripts(htmlArticle);
             // Hide title on landing pages
             if (params.isLandingPage) {
                 // Remove the main title if it contains kiwix or popo

@@ -2004,6 +2004,23 @@ function openUrlInNewContainer (url, name) {
 }
 
 /**
+ * Removes scripts that are unused in the app, or that cause trouble, from the HTML of an article in a Wikimedia ZIM
+ *
+ * DEV: In archives made before mwoffliner started to set wgBreakFrames to false, mediawiki.page.ready.js can break out of the
+ * article iframe and destroy the app's controls [kiwix-js #972], so all of the MediaWiki scripts have to be removed. Newer
+ * archives set it to false in an inline script, and only have startup.js in the HTML. That script loads the others, including
+ * the one that opens and closes collapsible boxes, so there we have to keep it [kiwix-js-pwa #1058]
+ * @param {String} html The HTML of the article
+ * @returns {String} The HTML without the scripts
+ */
+function removeWikimediaScripts (html) {
+    var staysInFrame = /<script\b[^>]*>(?:[^<]|<(?!\/script))*?"wgBreakFrames"\s*:\s*false/i.test(html);
+    return html.replace(/<script\b[^<]+src=["'][^"']*(mediawiki|wikimedia|jquery|configvars|startup|visibilitytoggles|site|enhancements|scribunto|ext\.math|\.player|webp(?:Handler|Hero))[^"']*\.js\b[^<]+<\/script>/gi, function (script) {
+        return staysInFrame && /\/startup\.js\b/i.test(script) ? script : '';
+    });
+}
+
+/**
  * Functions and classes exposed by this module
  */
 export default {
@@ -2054,6 +2071,7 @@ export default {
     handleTitleClick: handleTitleClick,
     createSnippetElements: createSnippetElements,
     toggleSnippet: toggleSnippet,
+    removeWikimediaScripts: removeWikimediaScripts,
     attachArticleListEventListeners: attachArticleListEventListeners,
     dynamicallySetMaxSearchResults: dynamicallySetMaxSearchResults,
     setExpressServerUI: setExpressServerUI
