@@ -8726,15 +8726,17 @@ function displayHiddenBlockElements (win, doc) {
     // Ensure images are picked up by lazy loading
     win.scrollBy(0, 5);
     win.scrollBy(0, -5);
-    // The mobile style hides navboxes only on narrow screens, so we have to look again if the screen becomes narrower, e.g. on rotation
-    // DEV: Keep this breakpoint the same as the one for .navbox in style-mobile.css. In Restricted mode, the window is reused for
-    // every article, so we add the listener only once, and it has to look up the current document and settings
-    if (win.matchMedia && !win.wideScreenQuery) {
-        win.wideScreenQuery = win.matchMedia('(min-width:768px)');
-        win.wideScreenQuery.addListener(function (query) {
-            if (!query.matches && shouldDisplayHiddenBlockElements()) displayHiddenBlockElements(win, win.document);
+    // The mobile style hides navboxes only on narrow screens, so we have to look again if the window becomes narrower, e.g. on rotation
+    // DEV: Keep this breakpoint the same as the one for .navbox in style-mobile.css. The width can be 0 while the article is hidden
+    var isNarrow = function () { return win.innerWidth > 0 && win.innerWidth < 768; };
+    // In Restricted mode, the window is reused for every article, so we add the listener only once, and it looks up the current document
+    if (win.wasNarrow === undefined) {
+        win.addEventListener('resize', function () {
+            if (isNarrow() && !win.wasNarrow && shouldDisplayHiddenBlockElements()) displayHiddenBlockElements(win, win.document);
+            win.wasNarrow = isNarrow();
         });
     }
+    win.wasNarrow = isNarrow();
 }
 
 var dropup = document.getElementById('dropup');
