@@ -5733,13 +5733,7 @@ function showZIMIndex (start, search) {
     if (appstate.selectedArchive !== null && appstate.selectedArchive.isReady()) {
         appstate.selectedArchive.findDirEntriesWithPrefixCaseSensitive(search, appstate.search, function (dirEntryArray, nextStart) {
             var docBody = document.getElementById('mymodalVariableContent');
-            var newHtml = '';
-            for (var i = 0; i < dirEntryArray.length; i++) {
-                var dirEntry = dirEntryArray[i];
-                // NB Ensure you use double quotes for HTML attributes below, because the encoded dirEntryId may contain bare apostrophes [kiwix-js #806]
-                newHtml += '\n<a  class="list-group-item" href="#" dirEntryId="' + encodeURIComponent(dirEntry.toStringId()) +
-                    '" role="option">' + (appstate.search.searchUrlIndex ? dirEntry.namespace + '/' + dirEntry.url : '' + dirEntry.getTitleOrUrl()) + '</a>';
-            }
+            var articleLinks = uiUtil.createArticleListLinks(dirEntryArray, dirEntryArray.length, appstate.search.searchUrlIndex);
             start = start || 0;
             var back = start ? '<a href="#" data-start="' + (start - params.maxSearchResultsSize) +
                 '" class="continueAnchor">&lt;&lt; Previous ' + params.maxSearchResultsSize + '</a>' : '';
@@ -5759,7 +5753,7 @@ function showZIMIndex (start, search) {
                 if (upper <= lower) {
                     alphaSelector.push('<a href="#" class="alphaSelector" data-sel="A">PLEASE SELECT VALID START AND END ALPHABET CHARACTERS IN CONFIGURATION</a>');
                 } else {
-                    for (i = lower; i <= upper; i++) {
+                    for (var i = lower; i <= upper; i++) {
                         var char = String.fromCharCode(i);
                         if (appstate.search.searchUrlIndex) {
                             // In URL search mode, we only show namespaces in alphabet
@@ -5805,8 +5799,10 @@ function showZIMIndex (start, search) {
                 var alphaString = '<div style="text-align:center">' + (appstate.search.searchUrlIndex ? 'ZIM Namespaces: ' : '') + '[ ' + alphaSelector.join(' | \n') + ' ]</div>\n';
                 docBody.innerHTML = '<div style="font-size:120%;"><br />\n' + alphaString + '<br />' + backNext + '</div>\n' +
                     '<h2>ZIM ' + (appstate.search.searchUrlIndex ? 'URL' : 'Archive') + ' Index</h2>\n' +
-                    '<div id="zimDirEntryIndex" class="list-group">' + newHtml + '\n</div>\n' +
+                    '<div id="zimDirEntryIndex" class="list-group"></div>\n' +
                     '<div style="font-size:120%">\n' + backNext + '<br /><br />' + alphaString + '</div>\n';
+                var zimDirEntryIndex = document.getElementById('zimDirEntryIndex');
+                if (zimDirEntryIndex) zimDirEntryIndex.appendChild(articleLinks);
                 alphaSelector = docBody.querySelectorAll('.alphaSelector');
                 Array.prototype.slice.call(alphaSelector).forEach(function (selector) {
                     selector.addEventListener('click', function (event) {
@@ -5825,7 +5821,10 @@ function showZIMIndex (start, search) {
             } else {
                 // If the ZIM Index is already displayed, just update the list of articles
                 var zimIndex = document.getElementById('zimDirEntryIndex');
-                if (zimIndex) zimIndex.innerHTML = newHtml;
+                if (zimIndex) {
+                    zimIndex.textContent = '';
+                    zimIndex.appendChild(articleLinks);
+                }
                 var backNextBlocks = document.querySelectorAll('.backNext');
                 if (backNextBlocks) {
                     Array.prototype.slice.call(backNextBlocks).forEach(function (block) {
