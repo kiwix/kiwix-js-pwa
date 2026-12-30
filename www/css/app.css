@@ -823,7 +823,7 @@ nav a.btn-primary, .input-group-text {
     line-height: 1 !important;
 }
 
-.dark #btnRefreshApp, .dark #btnReset2 {
+.dark #btnRefreshApp, .dark #btnReset2, .dark #btnClearArticleHistory {
     color: #adb5bd;
 }
 
