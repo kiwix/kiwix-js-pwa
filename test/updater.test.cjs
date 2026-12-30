@@ -307,3 +307,35 @@ describe('Consecutive invocation idempotency', function () {
         assert.equal(secondCall.updateTag, 'v4.0.0-E');
     });
 });
+
+describe('Multi-digit numeric version comparison', function () {
+    function makeRelease (tag) {
+        return {
+            tag_name: tag,
+            html_url: 'https://github.com/kiwix/kiwix-js-pwa/releases/tag/' + tag,
+            assets: [
+                { name: 'kiwix-electron-' + tag + '.exe', browser_download_url: 'https://github.com/kiwix/kiwix-js-pwa/releases/download/' + tag + '/kiwix-electron-' + tag + '.exe' }
+            ]
+        };
+    }
+
+    it('detects minor version rollover from 3.9.62 to v3.10.0', async function () {
+        const res = await run([makeRelease('v3.10.0')], { appVersion: '3.9.62' });
+        assert.equal(res.updateTag, 'v3.10.0');
+    });
+
+    it('detects patch version rollover from 3.9.2 to v3.9.10', async function () {
+        const res = await run([makeRelease('v3.9.10')], { appVersion: '3.9.2' });
+        assert.equal(res.updateTag, 'v3.9.10');
+    });
+
+    it('detects major version rollover from 9.0.0 to v10.0.0', async function () {
+        const res = await run([makeRelease('v10.0.0')], { appVersion: '9.0.0' });
+        assert.equal(res.updateTag, 'v10.0.0');
+    });
+
+    it('does not treat v3.9.2 as newer than 3.9.10', async function () {
+        const res = await run([makeRelease('v3.9.2')], { appVersion: '3.9.10' });
+        assert.equal(res.updateTag, undefined);
+    });
+});
