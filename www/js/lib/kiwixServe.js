@@ -2358,7 +2358,7 @@ function reportDownloadProgress (received, total) {
             var percentageData = Math.floor(dataMB / downloadSize * 100);
             if (percentageData > percentageComplete) {
                 percentageComplete = percentageData;
-                uiUtil.showProgress('Downloading archive... ', received, downloadSize * 1024 * 1024);
+                uiUtil.showProgress('Downloading archive', received, downloadSize * 1024 * 1024);
             }
         }
     }

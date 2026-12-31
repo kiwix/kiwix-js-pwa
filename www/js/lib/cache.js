@@ -832,7 +832,7 @@ function importOPFSEntries (files) {
     var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
     var imported = 0;
     var importFile = function (file) {
-        var message = 'Importing ' + util.escapeHtml(file.name) + '...<br />';
+        var message = 'Importing ' + util.escapeHtml(file.name);
         return params.pickedFolder.getFileHandle(file.name, { create: true }).then(function (fileHandle) {
             return fileHandle.createWritable();
         }).then(function (writer) {

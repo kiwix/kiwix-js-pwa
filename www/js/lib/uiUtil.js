@@ -412,7 +412,7 @@ function pollOpsPanel (msg, opControl) {
 /**
  * Shows the progress of a long file operation in the operations panel, until pollOpsPanel is called again
  *
- * @param {String} msg A message (may be HTML-formatted) describing the operation, e.g. 'Downloading archive... '
+ * @param {String} msg A message (may be HTML-formatted) describing the operation, e.g. 'Downloading archive'
  * @param {Number} done The number of bytes processed so far
  * @param {Number} total The total number of bytes to process
  */
@@ -420,7 +420,7 @@ function showProgress (msg, done, total) {
     var MB = 1024 * 1024;
     var formattedData = done > 1024 * MB ? (done / MB / 1024).toFixed(2) + ' GB' : (done / MB).toFixed(2) + ' MB';
     var percentage = total > 0 ? Math.floor(done / total * 100) : 100;
-    pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Do not quit app:</b> ' + msg + percentage + '% (' + formattedData + ')', true);
+    pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Do not quit app:</b> ' + msg + '...<br />' + percentage + '% (' + formattedData + ')', true);
 }
 
 /**
