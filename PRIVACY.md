@@ -25,6 +25,9 @@ By default, this application will remember your last-visited page between sessio
 that is accessible only on this device. If you are accessing sensitive information that you do not wish to be displayed
 next time you open this app, we recommend that you turn this option off in the Configuration options.
 
+If an unexpected error occurs in an Electron version of the app, its technical details, which can include the names of folders
+on your device, are saved in a small log file in the app's data folder. This file stays on your device, and is not sent anywhere.
+
 This application only reads the archive files that you explicitly select on your device and files included in its own
 package: it is not capable of reading any other files. It will only access the Kiwix archive download server if
 you specifically request it to access the download library for ZIM archives on the Configuration page. If you run the

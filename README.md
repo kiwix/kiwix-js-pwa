@@ -113,6 +113,10 @@ Please use this repository's [issue tracker](https://github.com/kiwix/kiwix-js-p
 software. Open a new ticket (after checking that the issue you identified doesn't have a ticket already). Please state clearly
 the version number you are using (at the top of the Configuration page in the app), and which browser or platform you are using.
 
+If the Electron app showed a "JavaScript error" dialogue, the details are in a file called `main-process-errors.log` in the folder where the app
+keeps its data, usually `%APPDATA%\Kiwix JS Electron` (Windows), `~/Library/Application Support/Kiwix JS Electron` (macOS) or
+`~/.config/Kiwix JS Electron` (Linux). Please attach it to your ticket, but check it first: it can include the names of folders on your computer.
+
 If you are having difficulties with the software, or would like to see a new feature, please also open a ticket. Alternatively, see the
 Feedback section on the About page in the app for other ways of getting technical support for your issue. Feel free to get in contact
 (see About page of app) if you would just like to provide feedback, or leave a review if you obtained the app from a Store. If you like
@@ -248,6 +252,9 @@ controllable within the app.
 By default, this application will remember your last-visited page between sessions using local stoarage or a cookie
 that is accessible only on this device. If you are accessing sensitive information that you do not wish to be displayed
 next time you open this app, we recommend that you turn this option off in the Configuration options.
+
+If an unexpected error occurs in an Electron version of the app, its technical details, which can include the names of folders
+on your device, are saved in a small log file in the app's data folder. This file stays on your device, and is not sent anywhere.
 
 This application only reads the archive files that you explicitly select on your device and files included in its own
 package: it is not capable of reading any other files. It will only access the Kiwix archive download server if

@@ -1,5 +1,7 @@
 // Modules to control application life and create native browser window
 const { app, dialog, ipcMain, BrowserWindow, shell, session } = require('electron');
+// Keep a local log of uncaught errors: this comes before the other modules so as to catch errors in loading them
+require('./errorLog.cjs').logUncaughtErrors(app);
 const express = require('express');
 const Store = require('electron-store');
 const path = require('path');
