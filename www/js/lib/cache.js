@@ -744,49 +744,45 @@ function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
                 return params.pickedFolder.getFileHandle(archiveName, { create: true }).then(function (fileHandle) {
                     return fileHandle.createWritable().then(function (writer) {
                         return fetch(archiveUrl).then(function (response) {
-                            if (!response.ok) {
-                                return writer.close().then(function () {
-                                    // Delete the file
-                                    params.pickedFolder.removeEntry(archiveName).then(function () {
-                                        throw new Error('HTTP error, status = ' + response.status);
-                                    });
-                                });
-                            }
+                            if (!response.ok) throw new Error('HTTP error, status = ' + response.status);
+                            var reader = response.body.getReader();
                             var loaded = 0;
                             var reported = 0;
-                            return new Response(
-                                new ReadableStream({
-                                    start: function (controller) {
-                                        var reader = response.body.getReader();
-                                        var processResult = function (result) {
-                                            if (result.done) {
-                                                return controller.close();
-                                            }
-                                            loaded += result.value.byteLength;
-                                            if (loaded - reported >= 1048576) { // 1024 * 1024
-                                                reported = loaded;
-                                                if (callback) {
-                                                    callback(reported);
-                                                } else console.debug('Downloaded ' + reported + ' bytes so far...');
-                                            }
-                                            controller.enqueue(result.value);
-                                            return reader.read().then(processResult);
-                                        };
-                                        return reader.read().then(processResult);
-                                    }
-                                })
-                            ).body.pipeTo(writer).then(function () {
-                                if (callback) callback('completed');
-                                return true;
-                            }).catch(function (err) {
-                                console.error('Error downloading archive', err);
-                                if (callback) callback('error');
-                                writer.close().then(function () {
-                                    // Delete the file
-                                    params.pickedFolder.removeEntry(archiveName).then(function () {
-                                        throw err;
+                            return new ReadableStream({
+                                // Using pull() means that we only read from the network as fast as we can write, so that a very
+                                // large archive does not accumulate in memory if the storage is slower than the connection
+                                pull: function (controller) {
+                                    return reader.read().then(function (result) {
+                                        if (result.done) {
+                                            return controller.close();
+                                        }
+                                        loaded += result.value.byteLength;
+                                        if (loaded - reported >= 1048576) { // 1024 * 1024
+                                            reported = loaded;
+                                            if (callback) {
+                                                callback(reported);
+                                            } else console.debug('Downloaded ' + reported + ' bytes so far...');
+                                        }
+                                        controller.enqueue(result.value);
                                     });
-                                });
+                                },
+                                // Called if writing fails (e.g. because there is no space left), so that we stop downloading
+                                cancel: function (reason) {
+                                    return reader.cancel(reason);
+                                }
+                            }).pipeTo(writer);
+                        }).then(function () {
+                            if (callback) callback('completed');
+                            return true;
+                        }).catch(function (err) {
+                            if (callback) callback('error');
+                            // Discard what was written and delete the file, but always report the original error to the caller
+                            return writer.abort().then(function () {
+                                return params.pickedFolder.removeEntry(archiveName);
+                            }).catch(function (cleanupErr) {
+                                console.warn('Unable to delete the incomplete download ' + archiveName, cleanupErr);
+                            }).then(function () {
+                                throw err;
                             });
                         });
                     });
@@ -947,6 +943,42 @@ function iterateOPFSEntries () {
 }
 
 /**
+ * Gets the storage space remaining in the OPFS according to the browser's estimate, if that is a real figure
+ *
+ * To prevent fingerprinting, Chromium reports a quota that is always the current usage plus 10 GiB (or plus the size of
+ * the disk rounded up to a whole GiB, if that is smaller). The quota it enforces is unrelated, and usually much larger.
+ *
+ * @param {StorageEstimate} estimate The estimate returned by navigator.storage.estimate()
+ * @returns {Number|null} The remaining space in bytes, or null if the browser does not disclose it
+ */
+function getOPFSRemainingSpace (estimate) {
+    var GiB = 1024 * 1024 * 1024;
+    var remaining = estimate.quota - estimate.usage;
+    var isArtificial = remaining > 0 && remaining <= 10 * GiB && remaining % GiB === 0;
+    return isArtificial ? null : remaining;
+}
+
+/**
+ * Checks whether files of the given size should fit in the OPFS, and if not, asks the user whether to try anyway. The
+ * browser only gives us an estimate, so we should never refuse outright: if there really is no space, writing will fail.
+ *
+ * @param {Number} size The total size in bytes of the files to store
+ * @returns {Promise<Boolean>} A Promise that resolves to true if we should proceed, or false if the user cancelled
+ */
+function confirmOPFSSpace (size) {
+    var remaining = appstate.OPFSQuota;
+    // The remaining space may not be known
+    if (typeof remaining !== 'number' || !(size > remaining)) return Promise.resolve(true);
+    var toGB = function (bytes) {
+        return (bytes / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB';
+    };
+    return uiUtil.systemAlert('<p>There may not be enough space in the Origin Private File System: you need <b>' + toGB(size) +
+        '</b>, but the browser estimates that only <b>' + toGB(Math.max(remaining, 0)) + '</b> remains.</p>' +
+        '<p>This is only an estimate, so you can try anyway. If there is not enough space, the operation will fail.</p>',
+    'OPFS quota may be exceeded', true, 'Cancel', 'Try anyway');
+}
+
+/**
  * Gets the OPFS storage quota and populates the OPFSQuota panel
  *
  * @returns {Promise} A Promise that populates the OPFSQuota panel
@@ -954,11 +986,13 @@ function iterateOPFSEntries () {
 function populateOPFSStorageQuota () {
     if (navigator && navigator.storage && ('estimate' in navigator.storage)) {
         return navigator.storage.estimate().then(function (estimate) {
-            var percent = ((estimate.usage / estimate.quota) * 100).toFixed(2);
-            appstate.OPFSQuota = estimate.quota - estimate.usage;
-            document.getElementById('OPFSQuota').innerHTML =
-                '<b>OPFS storage quota:</b><br />Used:&nbsp;<b>' + percent + '%</b>; Remaining:&nbsp;<b>' +
-                (appstate.OPFSQuota / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB</b>';
+            var remaining = getOPFSRemainingSpace(estimate);
+            appstate.OPFSQuota = remaining;
+            var usedGB = (estimate.usage / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB';
+            document.getElementById('OPFSQuota').innerHTML = remaining === null
+                ? '<b>OPFS storage:</b><br />Used:&nbsp;<b>' + usedGB + '</b>'
+                : '<b>OPFS storage quota:</b><br />Used:&nbsp;<b>' + usedGB + ' (' + ((estimate.usage / estimate.quota) * 100).toFixed(2) +
+                '%)</b>; Remaining:&nbsp;<b>' + (remaining / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB</b>';
         });
     }
 }
@@ -1049,6 +1083,7 @@ export default {
     deleteOPFSEntry: deleteOPFSEntry,
     iterateAsyncDirEntries: iterateAsyncDirEntries,
     iterateOPFSEntries: iterateOPFSEntries,
+    confirmOPFSSpace: confirmOPFSSpace,
     populateOPFSStorageQuota: populateOPFSStorageQuota,
     requestPersistentStorage: requestPersistentStorage
 };

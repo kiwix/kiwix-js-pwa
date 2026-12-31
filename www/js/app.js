@@ -1617,14 +1617,11 @@ archiveFilesLegacy.addEventListener('change', function (files) {
     if (params.useOPFS) {
         // Abort if user didn't select any files
         if (filesArray.length === 0) return;
-        // Check the size of the files does not exceed the quota
-        if (filesSize > appstate.OPFSQuota) {
-            return uiUtil.systemAlert('<p>The total size of the selected files is <b>' + (filesSize / 1024 / 1024 / 1024).toFixed(2) +
-            ' GB</b>, which<br />exceeds the estimated OPFS quota of <b>' + (appstate.OPFSQuota / 1024 / 1024 / 1024).toFixed(2) + ' GB</b>!',
-            'OPFS Quota Exceeded', null, null, null, 'Cancel');
-        }
-        return uiUtil.systemAlert('<p>Do you want to add these files to the Private File System?<p><ul>' + filenamesList + '</ul>',
-        'Add to OPFS', true, null, 'Add to OPFS').then(function (confirmed) {
+        // Warn the user if the files may not fit
+        return cache.confirmOPFSSpace(filesSize).then(function (proceed) {
+            return proceed && uiUtil.systemAlert('<p>Do you want to add these files to the Private File System?<p><ul>' + filenamesList + '</ul>',
+            'Add to OPFS', true, null, 'Add to OPFS');
+        }).then(function (confirmed) {
             if (!confirmed) return;
             // User has chosen a file or files to store in the Origin Private File System
             // This operation can take a long time, so show opsPanel
@@ -1814,7 +1811,7 @@ function setOPFSUI () {
         archiveFileLabel.classList.add('col-12');
         archiveFileLabel.innerHTML = '<p><b>Select file(s) to add to OPFS</b>:</p>';
         archiveFile.value = 'Add file(s)';
-        archiveFile.title = 'Select a single file or multiple files to add to the Origin Private File System. In total, they must not exceed the estimated quota displayed in the OPFS quota panel.';
+        archiveFile.title = 'Select a single file or multiple files to add to the Origin Private File System. In total, they must not exceed the storage quota set by the browser.';
         archiveFileCol.classList.remove('col-6');
         archiveFileCol.classList.add('col-5');
         archiveFilesCol.classList.remove('col-6');
