@@ -12,6 +12,7 @@
 * FIX: Space taken by interrupted downloads or imports in the Origin Private File System is now freed when the app next starts, and opening an incomplete archive explains the problem
 * FIX: A download to the Origin Private File System or to a picked folder that fails is no longer reported as complete
 * FIX: In the in-app library, notices about using Gutenberg and video archives in Restricted mode are now shown only in that mode, and long text and links on the download page now wrap
+* FIX: In the Electron app, an in-app BitTorrent download no longer shows a "JavaScript error" dialog if another peer asks for data just as the download completes
 * FIX: The Electron app now always loads its window from its own port, even if its usual port is already in use when it starts
 * FIX: In mobile style, elements shown by "Display hidden block elements" no longer disappear when the window becomes narrower
 

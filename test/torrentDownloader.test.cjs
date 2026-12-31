@@ -4,7 +4,7 @@
  * its length minus the space its files already take up on disk, so a partial download that has
  * already been extended to full size (WebTorrent requests pieces near the end of the torrent
  * first) must not be asked to find that space a second time. Also checks the guard against
- * WebTorrent logging through the client of a destroyed torrent.
+ * late events from peer connections reaching a torrent that has been destroyed.
  *
  * Usage: npm test
  */
@@ -14,9 +14,10 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const EventEmitter = require('events');
 const assert = require('node:assert/strict');
 const { describe, it, before, after, afterEach } = require('node:test');
-const { checkFreeSpace, guardDestroyedTorrentDebug } = require('../torrentDownloader.cjs');
+const { checkFreeSpace, guardDestroyedTorrent } = require('../torrentDownloader.cjs');
 
 const MB = 1048576;
 const LENGTH = 4 * MB;
@@ -106,12 +107,12 @@ describe('checkFreeSpace', { skip: !realStatfs && 'fs.promises.statfs is not ava
     });
 });
 
-describe('guardDestroyedTorrentDebug', function () {
+describe('guardDestroyedTorrent', function () {
     let Torrent = null;
 
     before(async function () {
         Torrent = (await import('webtorrent/lib/torrent.js')).default;
-        guardDestroyedTorrentDebug(Torrent);
+        guardDestroyedTorrent(Torrent);
     });
 
     it('drops log messages from a destroyed torrent', function () {
@@ -134,9 +135,32 @@ describe('guardDestroyedTorrentDebug', function () {
         });
     });
 
+    it('answers a peer request that arrives after the torrent is destroyed (#1073)', async function () {
+        const client = { _debugId: '1234567', _remove: function () {} };
+        const torrent = new Torrent(null, client, {});
+        torrent.store = { close: function (cb) { cb(); } };
+        torrent.pieces = [null]; // A single piece, already received
+        torrent.bitfield = { get: function () { return true; } };
+        // Just enough of a peer connection for WebTorrent to attach its own request handler to
+        const wire = new EventEmitter();
+        wire.type = 'webSeed'; // Avoids starting the choke timer
+        wire.lt_donthave = new EventEmitter();
+        wire.peerExtensions = {};
+        wire.peerPieces = { buffer: [], get: function () { return false; } };
+        wire.bitfield = wire.choke = wire.uninterested = function () {};
+        torrent._onWireWithMetadata(wire);
+        torrent.destroy({ destroyStore: false });
+        const err = await new Promise(function (resolve) {
+            wire.emit('request', 0, 0, 16384, resolve);
+        });
+        assert.match(err.message, /destroyed/);
+    });
+
     it('is applied only once', function () {
-        const guarded = Torrent.prototype._debug;
-        guardDestroyedTorrentDebug(Torrent);
-        assert.equal(Torrent.prototype._debug, guarded);
+        const debug = Torrent.prototype._debug;
+        const destroy = Torrent.prototype._destroy;
+        guardDestroyedTorrent(Torrent);
+        assert.equal(Torrent.prototype._debug, debug);
+        assert.equal(Torrent.prototype._destroy, destroy);
     });
 });
