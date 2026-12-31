@@ -154,7 +154,7 @@ function count (callback) {
  *
  * @param {String} keyOrCommand The key of the value to be written or read, or commands 'clear' (clears objStore),
  *     'count' (counts number of objects in objStore), 'delete' (deletes a record with key passed in valueOrCallback),
- *      'deleteNonCurrent' (deletes all databases that do not match CACHEIDB - but only works in Chromium currently)
+ *      'deleteNonCurrent' (deletes all databases except CACHEIDB and the ReplayWorker's collDB - but only works in Chromium currently)
  * @param {Variable} valueOrCallback The value to write, or a callback function for read and command transactions
  * @param {Function} callback Callback for write transactions only - mandatory for delete and write transactions
  */
@@ -172,7 +172,9 @@ function idxDB (keyOrCommand, valueOrCallback, callback) {
             var result = 0;
             indexedDB.databases().then(function (dbs) {
                 dbs.forEach(function (db) {
-                    if (db.name !== CACHEIDB) {
+                    // DEV: collDB belongs to the ReplayWorker, which is using it in the Service Worker. If we delete it here, classic Zimit
+                    // archives can't be opened until the Service Worker restarts [kiwix-js-pwa #1088]
+                    if (db.name !== CACHEIDB && db.name !== 'collDB') {
                         result++;
                         indexedDB.deleteDatabase(db.name);
                     }

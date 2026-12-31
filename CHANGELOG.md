@@ -4,6 +4,7 @@
 
 * REGRESSION: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
 * REGRESSION: Collapsible boxes and sortable tables now work in current Wikipedia archives
+* REGRESSION: Classic Zimit archives are again displayed correctly when the app is first launched, and after an upgrade
 * REGRESSION: Archives larger than 10 GB can again be added to the Origin Private File System in recent Chromium browsers, which now report an artificial storage quota
 * ENHANCEMENT: Progress is now shown when adding a file to the Origin Private File System, and this is several times faster in Firefox
 * ENHANCEMENT: In browsers and the PWA, the app now warns before leaving or reloading the page while it is downloading an archive or adding one to the Origin Private File System
