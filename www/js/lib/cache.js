@@ -25,6 +25,7 @@
 'use strict';
 import settingsStore from './settingsStore.js';
 import uiUtil from './uiUtil.js';
+import util from './util.js';
 
 const CACHEAPI = params.cacheAPI; // Set the database or cache name here, and synchronize with Service Worker
 const CACHEIDB = params.cacheIDB; // Slightly different name to disambiguate
@@ -729,6 +730,24 @@ function verifyPermission (fileHandle, withWrite) {
 }
 
 /**
+ * Counts a transfer (a download or import run by this page, which a reload would stop) as in progress until it succeeds or
+ * fails, so that the app can warn the user before leaving the page, and does not reload itself
+ *
+ * @param {Promise} transfer A Promise that settles when the transfer ends
+ * @returns {Promise} A Promise that settles in the same way as the transfer, once it is no longer counted
+ */
+function trackTransfer (transfer) {
+    appstate.transfersInProgress = (appstate.transfersInProgress || 0) + 1;
+    return transfer.then(function (result) {
+        appstate.transfersInProgress--;
+        return result;
+    }, function (err) {
+        appstate.transfersInProgress--;
+        throw err;
+    });
+}
+
+/**
  * Download an archive directly into the picked folder (primarily for use with the Origin Private File System)
  *
  * @param {String} archiveName The name of the archive to download (will be used as the filename)
@@ -739,54 +758,50 @@ function verifyPermission (fileHandle, withWrite) {
 function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
     archiveUrl = archiveUrl || params.kiwixDownloadServer + archiveName;
     if (params.pickedFolder && params.pickedFolder.getFileHandle) {
-        return verifyPermission(params.pickedFolder, true).then(function (permission) {
+        return trackTransfer(verifyPermission(params.pickedFolder, true).then(function (permission) {
             if (permission) {
                 return params.pickedFolder.getFileHandle(archiveName, { create: true }).then(function (fileHandle) {
                     return fileHandle.createWritable().then(function (writer) {
                         return fetch(archiveUrl).then(function (response) {
-                            if (!response.ok) {
-                                return writer.close().then(function () {
-                                    // Delete the file
-                                    params.pickedFolder.removeEntry(archiveName).then(function () {
-                                        throw new Error('HTTP error, status = ' + response.status);
-                                    });
-                                });
-                            }
+                            if (!response.ok) throw new Error('HTTP error, status = ' + response.status);
+                            var reader = response.body.getReader();
                             var loaded = 0;
                             var reported = 0;
-                            return new Response(
-                                new ReadableStream({
-                                    start: function (controller) {
-                                        var reader = response.body.getReader();
-                                        var processResult = function (result) {
-                                            if (result.done) {
-                                                return controller.close();
-                                            }
-                                            loaded += result.value.byteLength;
-                                            if (loaded - reported >= 1048576) { // 1024 * 1024
-                                                reported = loaded;
-                                                if (callback) {
-                                                    callback(reported);
-                                                } else console.debug('Downloaded ' + reported + ' bytes so far...');
-                                            }
-                                            controller.enqueue(result.value);
-                                            return reader.read().then(processResult);
-                                        };
-                                        return reader.read().then(processResult);
-                                    }
-                                })
-                            ).body.pipeTo(writer).then(function () {
-                                if (callback) callback('completed');
-                                return true;
-                            }).catch(function (err) {
-                                console.error('Error downloading archive', err);
-                                if (callback) callback('error');
-                                writer.close().then(function () {
-                                    // Delete the file
-                                    params.pickedFolder.removeEntry(archiveName).then(function () {
-                                        throw err;
+                            return new ReadableStream({
+                                // Using pull() means that we only read from the network as fast as we can write, so that a very
+                                // large archive does not accumulate in memory if the storage is slower than the connection
+                                pull: function (controller) {
+                                    return reader.read().then(function (result) {
+                                        if (result.done) {
+                                            return controller.close();
+                                        }
+                                        loaded += result.value.byteLength;
+                                        if (loaded - reported >= 1048576) { // 1024 * 1024
+                                            reported = loaded;
+                                            if (callback) {
+                                                callback(reported);
+                                            } else console.debug('Downloaded ' + reported + ' bytes so far...');
+                                        }
+                                        controller.enqueue(result.value);
                                     });
-                                });
+                                },
+                                // Called if writing fails (e.g. because there is no space left), so that we stop downloading
+                                cancel: function (reason) {
+                                    return reader.cancel(reason);
+                                }
+                            }).pipeTo(writer);
+                        }).then(function () {
+                            if (callback) callback('completed');
+                            return true;
+                        }).catch(function (err) {
+                            if (callback) callback('error');
+                            // Discard what was written and delete the file, but always report the original error to the caller
+                            return writer.abort().then(function () {
+                                return params.pickedFolder.removeEntry(archiveName);
+                            }).catch(function (cleanupErr) {
+                                console.warn('Unable to delete the incomplete download ' + archiveName, cleanupErr);
+                            }).then(function () {
+                                throw err;
                             });
                         });
                     });
@@ -797,29 +812,52 @@ function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
         }).catch(function (err) {
             console.error('Error downloading archive', err);
             throw err;
-        });
+        }));
     } else {
         return Promise.reject(new Error('No picked folder available!'));
     }
 }
 
 /**
- * Imports the picked files into the OPFS file system
+ * Imports the picked files into the OPFS file system one after the other, showing progress in the operations panel
  *
- * @param {Array} files An array of File objects to import
+ * @param {Array<File>} files An array of File objects to import
+ * @returns {Promise} A Promise that resolves when all the files are stored, or rejects with the first error
  */
 function importOPFSEntries (files) {
-    return Promise.all(files.map(function (file) {
+    // Firefox is several times faster if we read each slice into memory than if we give it the slice to copy, but the
+    // opposite is true of Chromium, which copies a slice as fast as a whole file
+    var useBuffer = /Firefox/.test(navigator.userAgent);
+    var sliceSize = (useBuffer ? 16 : 64) * 1024 * 1024;
+    var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
+    var imported = 0;
+    var importFile = function (file) {
+        var message = 'Importing ' + util.escapeHtml(file.name);
         return params.pickedFolder.getFileHandle(file.name, { create: true }).then(function (fileHandle) {
-            return fileHandle.createWritable().then(function (writer) {
-                uiUtil.pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Please wait:</b> Importing ' + file.name + '...', true);
-                return writer.write(file).then(function () {
-                    uiUtil.pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Please wait:</b> Imported ' + file.name + '...', true);
-                    return writer.close();
+            return fileHandle.createWritable();
+        }).then(function (writer) {
+            var writeFrom = function (offset) {
+                uiUtil.showProgress(message, imported, total);
+                if (offset >= file.size) return writer.close();
+                var slice = file.slice(offset, Math.min(offset + sliceSize, file.size));
+                return Promise.resolve(useBuffer ? slice.arrayBuffer() : slice).then(function (data) {
+                    return writer.write(data);
+                }).then(function () {
+                    imported += slice.size;
+                    return writeFrom(offset + slice.size);
+                });
+            };
+            return writeFrom(0).catch(function (err) {
+                // Release the file, so that the caller can delete it, but always report the original error
+                return writer.abort().catch(function () {}).then(function () {
+                    throw err;
                 });
             });
         });
-    }));
+    };
+    return trackTransfer(files.reduce(function (previous, file) {
+        return previous.then(function () { return importFile(file); });
+    }, Promise.resolve()));
 }
 
 /**
@@ -862,33 +900,68 @@ function exportOPFSEntry (name) {
     }
 }
 
+// While a file is being written, Chromium keeps the data in a temporary file, e.g. name.zim.crswap or name.zim.1.crswap, and
+// only moves it into the file itself at the end. If the app is closed before that, the temporary file is left behind
+var regexpOPFSTemporaryFile = /(?:\.\d+)?\.crswap$/;
+
 /**
- * Deletes an entry from the OPFS file system
+ * Deletes an archive from the OPFS file system, including all the parts of a split archive, and any temporary files left
+ * behind by an interrupted download or import of that archive
  *
- * @param {String} name The filename of the entry to delete
+ * @param {String} name The filename of the archive to delete (for a split archive, the filename of any of its parts)
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
  */
 function deleteOPFSEntry (name) {
-    if (navigator && navigator.storage && 'getDirectory' in navigator.storage) {
-        return navigator.storage.getDirectory().then(function (dirHandle) {
-            return iterateOPFSEntries().then(function (entries) {
-                var baseName = name.replace(/\.zim[^.]*$/i, '');
-                entries.forEach(function (entry) {
-                    if (~entry.indexOf(baseName)) {
-                        return dirHandle.removeEntry(entry).then(function () {
-                            console.log('Deleted ' + entry + ' from OPFS');
-                            populateOPFSStorageQuota();
-                        }).catch(function (err) {
-                            console.error('Unable to delete ' + entry + ' from OPFS', err);
-                        });
-                    }
-                });
-            }).catch(function (err) {
-                console.error('Unable to get directory from OPFS', err);
+    return deleteOPFSFiles(function (filename) {
+        return util.isPartOfArchive(name, filename.replace(regexpOPFSTemporaryFile, ''));
+    });
+}
+
+/**
+ * Deletes any temporary files left behind in the OPFS by interrupted downloads or imports. They are not shown to the user,
+ * but can take up a lot of space. The browser refuses to delete one that is in use, even if that is by another tab
+ *
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
+ */
+function deleteOPFSTemporaryFiles () {
+    return deleteOPFSFiles(function (filename) {
+        return regexpOPFSTemporaryFile.test(filename);
+    });
+}
+
+/**
+ * Deletes the files in the OPFS that pass the given test, and updates the storage panel
+ *
+ * @param {Function} shouldDelete A function that receives a filename, and returns true if the file should be deleted
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
+ */
+function deleteOPFSFiles (shouldDelete) {
+    if (!(navigator && navigator.storage && 'getDirectory' in navigator.storage)) return Promise.resolve();
+    return navigator.storage.getDirectory().then(function (dirHandle) {
+        var filenames = dirHandle.keys();
+        var deletions = [];
+        // List all the files before deleting any, so as not to change the directory while we are reading it
+        var listFiles = function () {
+            return filenames.next().then(function (result) {
+                if (result.done) return;
+                if (shouldDelete(result.value)) deletions.push(result.value);
+                return listFiles();
             });
-        }).catch(function (err) {
-            console.error('Unable to get directory from OPFS', err);
+        };
+        return listFiles().then(function () {
+            return Promise.all(deletions.map(function (filename) {
+                return dirHandle.removeEntry(filename).then(function () {
+                    console.log('Deleted ' + filename + ' from OPFS');
+                }).catch(function (err) {
+                    console.warn('Unable to delete ' + filename + ' from OPFS', err);
+                });
+            }));
+        }).then(function () {
+            if (deletions.length) return populateOPFSStorageQuota();
         });
-    }
+    }).catch(function (err) {
+        console.error('Unable to delete files from OPFS', err);
+    });
 }
 
 /**
@@ -928,22 +1001,39 @@ function iterateAsyncDirEntries (entries, archives, noFilter) {
 }
 
 /**
- * Iterates the OPFS file system and returns an array of entries found
+ * Gets the storage space remaining in the OPFS according to the browser's estimate, if that is a real figure
  *
- * @returns {Promise<Array>} A Promise for an array of entries in the OPFS file system
+ * To prevent fingerprinting, Chromium reports a quota that is always the current usage plus 10 GiB (or plus the size of
+ * the disk rounded up to a whole GiB, if that is smaller). The quota it enforces is unrelated, and usually much larger.
+ *
+ * @param {StorageEstimate} estimate The estimate returned by navigator.storage.estimate()
+ * @returns {Number|null} The remaining space in bytes, or null if the browser does not disclose it
  */
-function iterateOPFSEntries () {
-    if (navigator && navigator.storage && 'getDirectory' in navigator.storage) {
-        return navigator.storage.getDirectory().then(function (dirHandle) {
-            var entries = dirHandle.entries();
-            return iterateAsyncDirEntries(entries, []).then(function (archiveList) {
-                return archiveList;
-            }).catch(function (err) {
-                console.error('Unable to iterate OPFS entries', err);
-                throw err;
-            });
-        });
-    }
+function getOPFSRemainingSpace (estimate) {
+    var GiB = 1024 * 1024 * 1024;
+    var remaining = estimate.quota - estimate.usage;
+    var isArtificial = remaining > 0 && remaining <= 10 * GiB && remaining % GiB === 0;
+    return isArtificial ? null : remaining;
+}
+
+/**
+ * Checks whether files of the given size should fit in the OPFS, and if not, asks the user whether to try anyway. The
+ * browser only gives us an estimate, so we should never refuse outright: if there really is no space, writing will fail.
+ *
+ * @param {Number} size The total size in bytes of the files to store
+ * @returns {Promise<Boolean>} A Promise that resolves to true if we should proceed, or false if the user cancelled
+ */
+function confirmOPFSSpace (size) {
+    var remaining = appstate.OPFSQuota;
+    // The remaining space may not be known
+    if (typeof remaining !== 'number' || !(size > remaining)) return Promise.resolve(true);
+    var toGB = function (bytes) {
+        return (bytes / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB';
+    };
+    return uiUtil.systemAlert('<p>There may not be enough space in the Origin Private File System: you need <b>' + toGB(size) +
+        '</b>, but the browser estimates that only <b>' + toGB(Math.max(remaining, 0)) + '</b> remains.</p>' +
+        '<p>This is only an estimate, so you can try anyway. If there is not enough space, the operation will fail.</p>',
+    'OPFS quota may be exceeded', true, 'Cancel', 'Try anyway');
 }
 
 /**
@@ -954,11 +1044,13 @@ function iterateOPFSEntries () {
 function populateOPFSStorageQuota () {
     if (navigator && navigator.storage && ('estimate' in navigator.storage)) {
         return navigator.storage.estimate().then(function (estimate) {
-            var percent = ((estimate.usage / estimate.quota) * 100).toFixed(2);
-            appstate.OPFSQuota = estimate.quota - estimate.usage;
-            document.getElementById('OPFSQuota').innerHTML =
-                '<b>OPFS storage quota:</b><br />Used:&nbsp;<b>' + percent + '%</b>; Remaining:&nbsp;<b>' +
-                (appstate.OPFSQuota / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB</b>';
+            var remaining = getOPFSRemainingSpace(estimate);
+            appstate.OPFSQuota = remaining;
+            var usedGB = (estimate.usage / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB';
+            document.getElementById('OPFSQuota').innerHTML = remaining === null
+                ? '<b>OPFS storage:</b><br />Used:&nbsp;<b>' + usedGB + '</b>'
+                : '<b>OPFS storage quota:</b><br />Used:&nbsp;<b>' + usedGB + ' (' + ((estimate.usage / estimate.quota) * 100).toFixed(2) +
+                '%)</b>; Remaining:&nbsp;<b>' + (remaining / 1024 / 1024 / 1024).toFixed(2) + '&nbsp;GB</b>';
         });
     }
 }
@@ -1047,8 +1139,9 @@ export default {
     importOPFSEntries: importOPFSEntries,
     exportOPFSEntry: exportOPFSEntry,
     deleteOPFSEntry: deleteOPFSEntry,
+    deleteOPFSTemporaryFiles: deleteOPFSTemporaryFiles,
     iterateAsyncDirEntries: iterateAsyncDirEntries,
-    iterateOPFSEntries: iterateOPFSEntries,
+    confirmOPFSSpace: confirmOPFSSpace,
     populateOPFSStorageQuota: populateOPFSStorageQuota,
     requestPersistentStorage: requestPersistentStorage
 };

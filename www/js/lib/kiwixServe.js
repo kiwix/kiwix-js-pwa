@@ -1555,14 +1555,6 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
                 downloadUrls[j].addEventListener('click', function (e) {
                     e.preventDefault();
                     if (!(params.pickedFolder && params.pickedFolder.kind === 'directory') || downloadSize > 0) return;
-                    if (params.useOPFS) {
-                        var quotaInMB = appstate.OPFSQuota / (1024 * 1024);
-                        if (megabytes > quotaInMB) {
-                            return uiUtil.systemAlert('<p>Sorry, the archive you selected is too large to download to your Origin Private File System.</p>' +
-                                '<p>It is <b>' + megabytes$ + ' MB</b>, but your quota is only <b>' + quotaInMB.toFixed(1) + ' MB</b>.</p>' +
-                                '<p>Please select a smaller archive, or else select a different download method.</p>', 'File too large');
-                        }
-                    }
                     var archiveUrl = mirrorZimUrl;
                     var archiveName = e.target.href.replace(/^.*\/([^/]+)$/, '$1');
                     var downloadArchiveWithFSA = function () {
@@ -1586,22 +1578,25 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
                             var message = 'Unable to download the archive ' + util.escapeHtml(archiveName) + ' to your device: ' + util.escapeHtml(err);
                             if (/iOS/.test(params.appType) || /^((?!chrome|android).)*safari/i.test(navigator.userAgent)) message = '<p>Unfortunately, Safari and iOS browsers do not currently support downloading files directly into the OPFS. Please select a different download method.</p><p>Error message: ' + util.escapeHtml(err.message) + '</p>';
                             return uiUtil.systemAlert(message, 'Download failed').then(function () {
-                                return cache.deleteOPFSEntry(archiveName);
+                                if (params.useOPFS) return cache.deleteOPFSEntry(archiveName);
                             });
                         });
                     };
+                    var confirmDownload = Promise.resolve(true);
+                    if (params.useOPFS) confirmDownload = cache.confirmOPFSSpace(megabytes * 1024 * 1024);
                     if (megabytes > 1000) {
                         var message = '<p>Do you wish to download the following <b>large</b> archive ' + (params.useOPFS ? 'directly into the Origin Private File System' : 'to the current ZIM folder') +
                             '?</p><ul><li><i>' + archiveName + '</i> (<b>' + megabytes$ + ' MB</b>)</li></ul><p><b><i>If you proceed, do not close the app during the download.</i></b><p>' +
                             '<p>If you prefer to download in the background, use a browser-managed download link instead, and ' + (params.useOPFS
                             ? 'afterwards import the file into the OPFS using the "Add file(s)" button' : 'then move the file manually into your ZIM folder') + '.</p>';
                         var messageTitle = 'Download large archive to ' + (params.useOPFS ? 'OPFS?' : 'folder?');
-                        uiUtil.systemAlert(message, messageTitle, true, 'Cancel', 'Download').then(function (result) {
-                            if (result) downloadArchiveWithFSA();
+                        confirmDownload = confirmDownload.then(function (proceed) {
+                            return proceed && uiUtil.systemAlert(message, messageTitle, true, 'Cancel', 'Download');
                         });
-                    } else {
-                        downloadArchiveWithFSA();
                     }
+                    confirmDownload.then(function (confirmed) {
+                        if (confirmed) downloadArchiveWithFSA();
+                    });
                 });
             }
         }
@@ -2363,7 +2358,7 @@ function reportDownloadProgress (received, total) {
             var percentageData = Math.floor(dataMB / downloadSize * 100);
             if (percentageData > percentageComplete) {
                 percentageComplete = percentageData;
-                uiUtil.pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Do not quit app:</b> Downloading archive... ' + percentageComplete + '% (' + formattedData + ')', true);
+                uiUtil.showProgress('Downloading archive', received, downloadSize * 1024 * 1024);
             }
         }
     }
@@ -2382,12 +2377,12 @@ function reportDownloadProgress (received, total) {
 }
 
 /**
- * Reports whether an archive is currently being downloaded by the app
+ * Reports whether an archive is currently being downloaded by the app, or imported into the OPFS
  *
- * @returns {Boolean} True if a download is in progress
+ * @returns {Boolean} True if a download or import is in progress
  */
 function isDownloading () {
-    return downloadSize > 0;
+    return downloadSize > 0 || appstate.transfersInProgress > 0;
 }
 
 /**

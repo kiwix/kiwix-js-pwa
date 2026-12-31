@@ -525,7 +525,7 @@
                     <p>
                         However, there are some <b>limitations</b> of the OPFS:
                         <ul>
-                            <li>the file system has a quota set by the browser, which may be very small in some browsers;</li>
+                            <li>the file system has a quota set by the browser, which may be very small in some browsers (Chromium browsers, such as Chrome and Edge, do not tell the app how much space remains);</li>
                             <li>on mobile OS, it can take a long time to store a file in the OPFS, especially if it is larger than 1GB. On Firefox for Android, importing a file is
                                 <b>very</b> slow -- it can be faster to download the file directly into the OPFS from the Download library;</li>
                             <li>when you clear the app's data (e.g. clearing cookies, etc.), the browser can delete the file system and any files in it without warning;</li>
@@ -1412,10 +1412,10 @@
                             <div class="card-header">Modify default behaviours</div>
                             <div class="card-body">
                                 <div class="column">
-                                    <label class="checkbox" title="In some contexts, reloading the app will disconnect the currently loaded ZIM archive, requiring you to re-pick it. You may disable default interception here.">
+                                    <label class="checkbox" title="In some contexts, reloading the app will disconnect the currently loaded ZIM archive, requiring you to re-pick it. Reloading also stops any archive that is being downloaded by the app or added to the Private File System. You may disable default interception here.">
                                         <input type="checkbox" name="inerceptBeforeUnload" id="interceptBeforeUnloadCheck">
                                         <span class="checkmark"></span>
-                                        <b>Warn before leaving page with loaded archive</b> (<i>prevents accidental closing/reloading</i>)
+                                        <b>Warn before leaving page with loaded archive or unfinished download</b> (<i>prevents accidental closing/reloading</i>)
                                     </label>
                                     <label class="checkbox" title="In some browsers on some platforms, drag-and-drop may malfunction. Disable it here if it is causing issues." >
                                         <input type="checkbox" name="disableDragAndDrop" id="disableDragAndDropCheck">

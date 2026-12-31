@@ -53,25 +53,45 @@ function patchMkdirForDriveRoots () {
 }
 
 /**
- * Stops WebTorrent's Torrent class from logging through a client it no longer has. Destroying a
- * torrent clears its client and ends its peer connections, but a connection can still have a
- * piece request outstanding (always likely at completion, when the last pieces are requested
- * from several peers at once), and its 30-second request timer is not cancelled: when it fires,
- * the torrent's handler logs the timeout with _debug, which reads the cleared client and throws
- * an uncaught TypeError in the main process (still the case in WebTorrent 3.0.21). The torrent
- * is already destroyed by then, so the message is simply dropped. We destroy torrents with peers
- * connected whenever a download completes (to verify it) or is stopped.
+ * Stops events that reach a torrent after it has been destroyed from throwing uncaught TypeErrors
+ * in the main process. Destroying a torrent clears its client and its store at once, but its peer
+ * connections close gracefully, so they can still deliver an event or two (both cases are still
+ * unguarded in WebTorrent 3.0.21). We destroy torrents with peers connected whenever a download
+ * completes (to verify it) or is stopped.
+ * - A piece request we had outstanding (always likely at completion, when the last pieces are
+ *   requested from several peers at once) keeps its 30-second timer: when it fires, the torrent
+ *   logs the timeout with _debug, which reads the cleared client. The message is simply dropped.
+ * - A peer's request for a block that has already been received is handled on a later tick, and is
+ *   read from the cleared store (#1073). The torrent is left with a stand-in store that answers
+ *   any read with an error, which WebTorrent handles as it does any other failed read.
  * @param {Function} Torrent WebTorrent's Torrent class
  */
-function guardDestroyedTorrentDebug (Torrent) {
-    const debugTorrent = Torrent.prototype._debug;
-    if (typeof debugTorrent !== 'function' || debugTorrent.guarded) return;
-    Torrent.prototype._debug = function () {
-        if (!this.client) return;
-        debugTorrent.apply(this, arguments);
-    };
-    Torrent.prototype._debug.guarded = true;
+function guardDestroyedTorrent (Torrent) {
+    const proto = Torrent.prototype;
+    if (proto.destroyedGuarded) return;
+    proto.destroyedGuarded = true;
+    const debugTorrent = proto._debug;
+    if (typeof debugTorrent === 'function') {
+        proto._debug = function () {
+            if (!this.client) return;
+            debugTorrent.apply(this, arguments);
+        };
+    }
+    const destroyTorrent = proto._destroy;
+    if (typeof destroyTorrent === 'function') {
+        proto._destroy = function () {
+            destroyTorrent.apply(this, arguments);
+            if (this.destroyed && !this.store) this.store = destroyedStore;
+        };
+    }
 }
+
+// The stand-in store of a destroyed torrent (see guardDestroyedTorrent)
+const destroyedStore = {
+    get: function (index, opts, cb) {
+        queueMicrotask(function () { cb(new Error('Torrent is destroyed')); });
+    }
+};
 
 /**
  * Lazily imports WebTorrent and creates the singleton client
@@ -88,7 +108,7 @@ async function getClient () {
         // dependencies) are loaded, so that all of them see the corrected behaviour
         patchMkdirForDriveRoots();
         WebTorrent = (await import('webtorrent')).default;
-        guardDestroyedTorrentDebug((await import('webtorrent/lib/torrent.js')).default);
+        guardDestroyedTorrent((await import('webtorrent/lib/torrent.js')).default);
         // fs-chunk-store and random-access-file are webtorrent's own dependencies (kept in step
         // with it by the lockfile); we need them to build a store that can save to a drive root
         const FSChunkStore = (await import('fs-chunk-store')).default;
@@ -561,5 +581,5 @@ module.exports = {
     setKeepSeeding: setKeepSeeding,
     destroyAll: destroyAll,
     checkFreeSpace: checkFreeSpace,
-    guardDestroyedTorrentDebug: guardDestroyedTorrentDebug
+    guardDestroyedTorrent: guardDestroyedTorrent
 };
