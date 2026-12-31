@@ -26,21 +26,24 @@ const GiB = 1024 * 1024 * 1024;
  * Builds a sandbox holding the real cache.js source
  *
  * @param {Object} options `estimate` (the browser's storage estimate), `answer` (the user's reply to a dialogue),
- *     `response` (what fetch returns), `write` (the write method of the file's stream)
- * @returns {Object} The functions under test, with the mock `appstate`, `panel`, list of `alerts` and list of `removed` files
+ *     `response` (what fetch returns), `write` and `abort` (the methods of the file's stream), `userAgent`
+ * @returns {Object} The functions under test, with the mock `appstate`, `panel`, and lists of `alerts`, `removed` files and `progress`
  */
 function createMockEnvironment (options) {
+    const progress = [];
+    const util = { escapeHtml: String };
     const appstate = {};
     const panel = {};
     const alerts = [];
     const removed = [];
     const document = createMockDocument({ getElementById: function () { return panel; } });
-    const navigator = { storage: { estimate: function () { return Promise.resolve(options.estimate); } } };
+    const navigator = { userAgent: options.userAgent, storage: { estimate: function () { return Promise.resolve(options.estimate); } } };
     const uiUtil = {
         systemAlert: function (message) {
             alerts.push(message);
             return Promise.resolve(options.answer);
-        }
+        },
+        showProgress: function (message, done, total) { progress.push(done / total); }
     };
     const fetch = function () { return Promise.resolve(options.response); };
     const params = {
@@ -48,7 +51,12 @@ function createMockEnvironment (options) {
             queryPermission: function () { return Promise.resolve('granted'); },
             getFileHandle: function () {
                 return Promise.resolve({
-                    createWritable: function () { return Promise.resolve(new WritableStream({ write: options.write })); }
+                    createWritable: function () {
+                        const stream = new WritableStream({ write: options.write, abort: options.abort });
+                        // Unlike other streams, those of the File System API can be written to directly
+                        stream.write = async function (data) { options.write(data); };
+                        return Promise.resolve(stream);
+                    }
                 });
             },
             removeEntry: function (name) {
@@ -60,8 +68,8 @@ function createMockEnvironment (options) {
     const console = { log: function () {}, debug: function () {}, warn: function () {}, error: function () {} };
     // eslint-disable-next-line no-eval
     const cache = eval('(function () {\n' + cacheSource + '\nreturn { populateOPFSStorageQuota: populateOPFSStorageQuota, ' +
-        'confirmOPFSSpace: confirmOPFSSpace, downloadArchiveToPickedFolder: downloadArchiveToPickedFolder };\n})()');
-    return Object.assign(cache, { appstate: appstate, panel: panel, alerts: alerts, removed: removed });
+        'confirmOPFSSpace: confirmOPFSSpace, downloadArchiveToPickedFolder: downloadArchiveToPickedFolder, importOPFSEntries: importOPFSEntries };\n})()');
+    return Object.assign(cache, { appstate: appstate, panel: panel, alerts: alerts, removed: removed, progress: progress });
 }
 
 describe('OPFS quota (#1080)', function () {
@@ -137,5 +145,33 @@ describe('downloadArchiveToPickedFolder (#1080)', function () {
         assert.deepEqual(reports, ['completed']);
         assert.deepEqual(env.removed, []);
         assert.ok(furthestAhead < 10, furthestAhead + ' chunks were held in memory');
+    });
+});
+
+describe('importOPFSEntries (#467)', function () {
+    it('stores the files in slices, reporting progress over all of them', async function () {
+        const MiB = 1024 * 1024;
+        const first = new File([new Uint8Array(65 * MiB).fill(1), 'end of first'], 'first.zimaa');
+        const second = new File(['second'], 'second.zimab');
+        for (const userAgent of ['Chrome/159.0', 'Firefox/162.0']) {
+            const written = [];
+            const env = createMockEnvironment({ userAgent: userAgent, write: function (data) { written.push(data); } });
+            await env.importOPFSEntries([first, second]);
+            assert.ok(written.length > 2, 'the first file should be written in several slices');
+            const result = Buffer.from(await new Blob(written).arrayBuffer());
+            assert.ok(result.equals(Buffer.from(await new Blob([first, second]).arrayBuffer())), 'the data should be unchanged');
+            assert.equal(env.progress[0], 0);
+            assert.equal(env.progress[env.progress.length - 1], 1);
+            assert.deepEqual(env.progress, env.progress.slice().sort(), 'progress should never go backwards');
+        }
+    });
+
+    it('releases the file and rejects if it cannot be read', async function () {
+        const readError = new Error('The drive was disconnected');
+        const file = { name: 'test.zim', size: 10, slice: function () { return { size: 10, arrayBuffer: function () { return Promise.reject(readError); } }; } };
+        let aborted = false;
+        const env = createMockEnvironment({ userAgent: 'Firefox/162.0', abort: function () { aborted = true; } });
+        await assert.rejects(env.importOPFSEntries([file]), readError);
+        assert.equal(aborted, true);
     });
 });

@@ -5,6 +5,7 @@
 * REGRESSION: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
 * REGRESSION: Collapsible boxes and sortable tables now work in current Wikipedia archives
 * REGRESSION: Archives larger than 10 GB can again be added to the Origin Private File System in recent Chromium browsers, which now report an artificial storage quota
+* ENHANCEMENT: Progress is now shown when adding a file to the Origin Private File System, and this is several times faster in Firefox
 * FIX: A download to the Origin Private File System or to a picked folder that fails is no longer reported as complete
 * FIX: In the in-app library, notices about using Gutenberg and video archives in Restricted mode are now shown only in that mode, and long text and links on the download page now wrap
 * FIX: The Electron app now always loads its window from its own port, even if its usual port is already in use when it starts

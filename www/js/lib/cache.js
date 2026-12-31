@@ -25,6 +25,7 @@
 'use strict';
 import settingsStore from './settingsStore.js';
 import uiUtil from './uiUtil.js';
+import util from './util.js';
 
 const CACHEAPI = params.cacheAPI; // Set the database or cache name here, and synchronize with Service Worker
 const CACHEIDB = params.cacheIDB; // Slightly different name to disambiguate
@@ -800,22 +801,45 @@ function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
 }
 
 /**
- * Imports the picked files into the OPFS file system
+ * Imports the picked files into the OPFS file system one after the other, showing progress in the operations panel
  *
- * @param {Array} files An array of File objects to import
+ * @param {Array<File>} files An array of File objects to import
+ * @returns {Promise} A Promise that resolves when all the files are stored, or rejects with the first error
  */
 function importOPFSEntries (files) {
-    return Promise.all(files.map(function (file) {
+    // Firefox is several times faster if we read each slice into memory than if we give it the slice to copy, but the
+    // opposite is true of Chromium, which copies a slice as fast as a whole file
+    var useBuffer = /Firefox/.test(navigator.userAgent);
+    var sliceSize = (useBuffer ? 16 : 64) * 1024 * 1024;
+    var total = files.reduce(function (sum, file) { return sum + file.size; }, 0);
+    var imported = 0;
+    var importFile = function (file) {
+        var message = 'Importing ' + util.escapeHtml(file.name);
         return params.pickedFolder.getFileHandle(file.name, { create: true }).then(function (fileHandle) {
-            return fileHandle.createWritable().then(function (writer) {
-                uiUtil.pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Please wait:</b> Importing ' + file.name + '...', true);
-                return writer.write(file).then(function () {
-                    uiUtil.pollOpsPanel('<i class="fas fa-sync-alt fa-spin"></i>&emsp;<b>Please wait:</b> Imported ' + file.name + '...', true);
-                    return writer.close();
+            return fileHandle.createWritable();
+        }).then(function (writer) {
+            var writeFrom = function (offset) {
+                uiUtil.showProgress(message, imported, total);
+                if (offset >= file.size) return writer.close();
+                var slice = file.slice(offset, Math.min(offset + sliceSize, file.size));
+                return Promise.resolve(useBuffer ? slice.arrayBuffer() : slice).then(function (data) {
+                    return writer.write(data);
+                }).then(function () {
+                    imported += slice.size;
+                    return writeFrom(offset + slice.size);
+                });
+            };
+            return writeFrom(0).catch(function (err) {
+                // Release the file, so that the caller can delete it, but always report the original error
+                return writer.abort().catch(function () {}).then(function () {
+                    throw err;
                 });
             });
         });
-    }));
+    };
+    return files.reduce(function (previous, file) {
+        return previous.then(function () { return importFile(file); });
+    }, Promise.resolve());
 }
 
 /**
