@@ -194,6 +194,7 @@
       "www/**",
       "preload.cjs",
       "main.cjs",
+      "errorLog.cjs",
       "torrentDownloader.cjs",
       "libzimNodeWorker.cjs",
       "!**/*.dev.{js,wasm}"
