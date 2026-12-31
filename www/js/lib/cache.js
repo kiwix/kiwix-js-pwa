@@ -882,33 +882,68 @@ function exportOPFSEntry (name) {
     }
 }
 
+// While a file is being written, Chromium keeps the data in a temporary file, e.g. name.zim.crswap or name.zim.1.crswap, and
+// only moves it into the file itself at the end. If the app is closed before that, the temporary file is left behind
+var regexpOPFSTemporaryFile = /(?:\.\d+)?\.crswap$/;
+
 /**
- * Deletes an entry from the OPFS file system
+ * Deletes an archive from the OPFS file system, including all the parts of a split archive, and any temporary files left
+ * behind by an interrupted download or import of that archive
  *
- * @param {String} name The filename of the entry to delete
+ * @param {String} name The filename of the archive to delete (for a split archive, the filename of any of its parts)
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
  */
 function deleteOPFSEntry (name) {
-    if (navigator && navigator.storage && 'getDirectory' in navigator.storage) {
-        return navigator.storage.getDirectory().then(function (dirHandle) {
-            return iterateOPFSEntries().then(function (entries) {
-                var baseName = name.replace(/\.zim[^.]*$/i, '');
-                entries.forEach(function (entry) {
-                    if (~entry.indexOf(baseName)) {
-                        return dirHandle.removeEntry(entry).then(function () {
-                            console.log('Deleted ' + entry + ' from OPFS');
-                            populateOPFSStorageQuota();
-                        }).catch(function (err) {
-                            console.error('Unable to delete ' + entry + ' from OPFS', err);
-                        });
-                    }
-                });
-            }).catch(function (err) {
-                console.error('Unable to get directory from OPFS', err);
+    return deleteOPFSFiles(function (filename) {
+        return util.isPartOfArchive(name, filename.replace(regexpOPFSTemporaryFile, ''));
+    });
+}
+
+/**
+ * Deletes any temporary files left behind in the OPFS by interrupted downloads or imports. They are not shown to the user,
+ * but can take up a lot of space. The browser refuses to delete one that is in use, even if that is by another tab
+ *
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
+ */
+function deleteOPFSTemporaryFiles () {
+    return deleteOPFSFiles(function (filename) {
+        return regexpOPFSTemporaryFile.test(filename);
+    });
+}
+
+/**
+ * Deletes the files in the OPFS that pass the given test, and updates the storage panel
+ *
+ * @param {Function} shouldDelete A function that receives a filename, and returns true if the file should be deleted
+ * @returns {Promise} A Promise that resolves when all deletions have been attempted
+ */
+function deleteOPFSFiles (shouldDelete) {
+    if (!(navigator && navigator.storage && 'getDirectory' in navigator.storage)) return Promise.resolve();
+    return navigator.storage.getDirectory().then(function (dirHandle) {
+        var filenames = dirHandle.keys();
+        var deletions = [];
+        // List all the files before deleting any, so as not to change the directory while we are reading it
+        var listFiles = function () {
+            return filenames.next().then(function (result) {
+                if (result.done) return;
+                if (shouldDelete(result.value)) deletions.push(result.value);
+                return listFiles();
             });
-        }).catch(function (err) {
-            console.error('Unable to get directory from OPFS', err);
+        };
+        return listFiles().then(function () {
+            return Promise.all(deletions.map(function (filename) {
+                return dirHandle.removeEntry(filename).then(function () {
+                    console.log('Deleted ' + filename + ' from OPFS');
+                }).catch(function (err) {
+                    console.warn('Unable to delete ' + filename + ' from OPFS', err);
+                });
+            }));
+        }).then(function () {
+            if (deletions.length) return populateOPFSStorageQuota();
         });
-    }
+    }).catch(function (err) {
+        console.error('Unable to delete files from OPFS', err);
+    });
 }
 
 /**
@@ -945,25 +980,6 @@ function iterateAsyncDirEntries (entries, archives, noFilter) {
     }).catch(function (err) {
         throw err;
     });
-}
-
-/**
- * Iterates the OPFS file system and returns an array of entries found
- *
- * @returns {Promise<Array>} A Promise for an array of entries in the OPFS file system
- */
-function iterateOPFSEntries () {
-    if (navigator && navigator.storage && 'getDirectory' in navigator.storage) {
-        return navigator.storage.getDirectory().then(function (dirHandle) {
-            var entries = dirHandle.entries();
-            return iterateAsyncDirEntries(entries, []).then(function (archiveList) {
-                return archiveList;
-            }).catch(function (err) {
-                console.error('Unable to iterate OPFS entries', err);
-                throw err;
-            });
-        });
-    }
 }
 
 /**
@@ -1105,8 +1121,8 @@ export default {
     importOPFSEntries: importOPFSEntries,
     exportOPFSEntry: exportOPFSEntry,
     deleteOPFSEntry: deleteOPFSEntry,
+    deleteOPFSTemporaryFiles: deleteOPFSTemporaryFiles,
     iterateAsyncDirEntries: iterateAsyncDirEntries,
-    iterateOPFSEntries: iterateOPFSEntries,
     confirmOPFSSpace: confirmOPFSSpace,
     populateOPFSStorageQuota: populateOPFSStorageQuota,
     requestPersistentStorage: requestPersistentStorage

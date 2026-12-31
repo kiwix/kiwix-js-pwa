@@ -20,24 +20,45 @@ const { loadModuleSource, createMockDocument } = require('./helpers.cjs');
 const CACHE_JS = path.join(__dirname, '..', 'www', 'js', 'lib', 'cache.js');
 const cacheSource = loadModuleSource(CACHE_JS);
 
+const UTIL_JS = path.join(__dirname, '..', 'www', 'js', 'lib', 'util.js');
+// eslint-disable-next-line no-eval
+const isPartOfArchive = eval('(function (document, params, appstate, window) {\n' + loadModuleSource(UTIL_JS) +
+    '\nreturn isPartOfArchive;\n})')({}, {}, {}, {});
+
 const GiB = 1024 * 1024 * 1024;
 
 /**
  * Builds a sandbox holding the real cache.js source
  *
  * @param {Object} options `estimate` (the browser's storage estimate), `answer` (the user's reply to a dialogue),
- *     `response` (what fetch returns), `write` and `abort` (the methods of the file's stream), `userAgent`
+ *     `response` (what fetch returns), `write` and `abort` (the methods of the file's stream), `userAgent`,
+ *     `files` (the names of the files in the OPFS), `inUse` (the name of one that cannot be deleted)
  * @returns {Object} The functions under test, with the mock `appstate`, `panel`, and lists of `alerts`, `removed` files and `progress`
  */
 function createMockEnvironment (options) {
     const progress = [];
-    const util = { escapeHtml: String };
+    const util = { escapeHtml: String, isPartOfArchive: isPartOfArchive };
     const appstate = {};
     const panel = {};
     const alerts = [];
     const removed = [];
     const document = createMockDocument({ getElementById: function () { return panel; } });
-    const navigator = { userAgent: options.userAgent, storage: { estimate: function () { return Promise.resolve(options.estimate); } } };
+    const navigator = {
+        userAgent: options.userAgent,
+        storage: {
+            estimate: function () { return Promise.resolve(options.estimate || { usage: 0, quota: 0 }); },
+            getDirectory: function () {
+                return Promise.resolve({
+                    keys: async function * () { yield * options.files; },
+                    removeEntry: function (name) {
+                        if (name === options.inUse) return Promise.reject(new Error('In use'));
+                        removed.push(name);
+                        return Promise.resolve();
+                    }
+                });
+            }
+        }
+    };
     const uiUtil = {
         systemAlert: function (message) {
             alerts.push(message);
@@ -68,7 +89,8 @@ function createMockEnvironment (options) {
     const console = { log: function () {}, debug: function () {}, warn: function () {}, error: function () {} };
     // eslint-disable-next-line no-eval
     const cache = eval('(function () {\n' + cacheSource + '\nreturn { populateOPFSStorageQuota: populateOPFSStorageQuota, ' +
-        'confirmOPFSSpace: confirmOPFSSpace, downloadArchiveToPickedFolder: downloadArchiveToPickedFolder, importOPFSEntries: importOPFSEntries };\n})()');
+        'confirmOPFSSpace: confirmOPFSSpace, downloadArchiveToPickedFolder: downloadArchiveToPickedFolder, importOPFSEntries: importOPFSEntries, ' +
+        'deleteOPFSEntry: deleteOPFSEntry, deleteOPFSTemporaryFiles: deleteOPFSTemporaryFiles };\n})()');
     return Object.assign(cache, { appstate: appstate, panel: panel, alerts: alerts, removed: removed, progress: progress });
 }
 
@@ -173,5 +195,25 @@ describe('importOPFSEntries (#467)', function () {
         const env = createMockEnvironment({ userAgent: 'Firefox/162.0', abort: function () { aborted = true; } });
         await assert.rejects(env.importOPFSEntries([file]), readError);
         assert.equal(aborted, true);
+    });
+});
+
+describe('Deleting files from the OPFS (#1080)', function () {
+    const files = ['wiki_en.zim', 'wiki_en.zim.crswap', 'wiki_en.zim.1.crswap', 'wiki_en_all.zim', 'wiki_en_all.zim.crswap',
+        'split.zimaa', 'split.zimab', 'split.zimab.crswap', 'other.txt'];
+
+    it('deletes an archive with all its parts and temporary files, but no other archive', async function () {
+        const single = createMockEnvironment({ files: files });
+        await single.deleteOPFSEntry('wiki_en.zim');
+        assert.deepEqual(single.removed, ['wiki_en.zim', 'wiki_en.zim.crswap', 'wiki_en.zim.1.crswap']);
+        const split = createMockEnvironment({ files: files });
+        await split.deleteOPFSEntry('split.zimaa');
+        assert.deepEqual(split.removed, ['split.zimaa', 'split.zimab', 'split.zimab.crswap']);
+    });
+
+    it('deletes only temporary files that are not in use when cleaning up', async function () {
+        const env = createMockEnvironment({ files: files, inUse: 'wiki_en.zim.crswap' });
+        await env.deleteOPFSTemporaryFiles();
+        assert.deepEqual(env.removed, ['wiki_en.zim.1.crswap', 'wiki_en_all.zim.crswap', 'split.zimab.crswap']);
     });
 });

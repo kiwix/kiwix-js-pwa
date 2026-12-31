@@ -1853,6 +1853,8 @@ function setOPFSUI () {
 
 // Set the OPFS UI on app launch
 setOPFSUI();
+// Free the space taken by any download or import that was interrupted when the app was last used
+if (params.useOPFS) cache.deleteOPFSTemporaryFiles();
 
 document.getElementById('btnExportOPFSEntry').addEventListener('click', function () {
     params.exportOPFSEntry = !params.exportOPFSEntry;
@@ -4522,6 +4524,14 @@ function processDirectoryOfFiles (fileHandles, archive) {
             if (fileset.length) {
                 // Wait for all getFile Promises to resolve
                 Promise.all(fileset).then(function (resolvedFiles) {
+                    // The browser only puts the data in a file at the end of a download or import, so an interrupted one is empty
+                    if (resolvedFiles.some(function (file) { return file.size === 0; })) {
+                        if (document.getElementById('configuration').style.display === 'none') {
+                            document.getElementById('btnConfigure').click();
+                        }
+                        return uiUtil.systemAlert('<p>The archive <b>' + util.escapeHtml(archive) + '</b> is empty or incomplete, probably because ' +
+                            'the app was closed while it was being downloaded or imported.</p><p>Please delete it and try again.</p>', 'Incomplete archive');
+                    }
                     setLocalArchiveFromFileList(resolvedFiles, true);
                 });
             } else {

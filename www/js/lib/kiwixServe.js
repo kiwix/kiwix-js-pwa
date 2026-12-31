@@ -1578,7 +1578,7 @@ function requestXhttpData (URL, lang, subj, kiwixDate) {
                             var message = 'Unable to download the archive ' + util.escapeHtml(archiveName) + ' to your device: ' + util.escapeHtml(err);
                             if (/iOS/.test(params.appType) || /^((?!chrome|android).)*safari/i.test(navigator.userAgent)) message = '<p>Unfortunately, Safari and iOS browsers do not currently support downloading files directly into the OPFS. Please select a different download method.</p><p>Error message: ' + util.escapeHtml(err.message) + '</p>';
                             return uiUtil.systemAlert(message, 'Download failed').then(function () {
-                                return cache.deleteOPFSEntry(archiveName);
+                                if (params.useOPFS) return cache.deleteOPFSEntry(archiveName);
                             });
                         });
                     };
