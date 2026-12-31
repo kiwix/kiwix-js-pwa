@@ -32,12 +32,17 @@ window.onerror = function (msg, url, line, col, error) {
     return true;
 };
 
-// Set a beforeUnload handler to prevent app reloads without confirmation if a ZIM file is loaded
+// Set a beforeUnload handler to prevent app reloads without confirmation if a ZIM file is loaded, or is being downloaded or imported
+// DEV: Electron does not show a dialogue for this event, but silently refuses to reload or close, so it must be excluded here
 window.addEventListener('beforeunload', function (event) {
-    if (params.interceptBeforeUnload && !params.useOPFS && params.appCache && !/UWP|Electron/.test(params.appType)) {
-        if (!appstate.selectedArchive) return; // No need to intercept if no archive is loaded
-        if (params.pickedFile || params.pickedFolder) return; // No need to intercept if we have FS access to a file or folder
-        var confirmationMessage = 'Warning: you may have to reload the ZIM archive if you leave this page!';
+    if (params.interceptBeforeUnload && !/UWP|Electron/.test(params.appType)) {
+        var confirmationMessage = 'Warning: the archive you are downloading or importing will be lost if you leave this page!';
+        if (!appstate.transfersInProgress) {
+            if (params.useOPFS || !params.appCache) return; // The OPFS is available again after a reload
+            if (!appstate.selectedArchive) return; // No need to intercept if no archive is loaded
+            if (params.pickedFile || params.pickedFolder) return; // No need to intercept if we have FS access to a file or folder
+            confirmationMessage = 'Warning: you may have to reload the ZIM archive if you leave this page!';
+        }
         event.preventDefault();
         // Included for legacy support, e.g. Chrome/Edge < 119
         event.returnValue = confirmationMessage;

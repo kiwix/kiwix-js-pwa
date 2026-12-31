@@ -1407,10 +1407,10 @@
                             <div class="card-header">Modify default behaviours</div>
                             <div class="card-body">
                                 <div class="column">
-                                    <label class="checkbox" title="In some contexts, reloading the app will disconnect the currently loaded ZIM archive, requiring you to re-pick it. You may disable default interception here.">
+                                    <label class="checkbox" title="In some contexts, reloading the app will disconnect the currently loaded ZIM archive, requiring you to re-pick it. Reloading also stops any archive that is being downloaded by the app or added to the Private File System. You may disable default interception here.">
                                         <input type="checkbox" name="inerceptBeforeUnload" id="interceptBeforeUnloadCheck">
                                         <span class="checkmark"></span>
-                                        <b>Warn before leaving page with loaded archive</b> (<i>prevents accidental closing/reloading</i>)
+                                        <b>Warn before leaving page with loaded archive or unfinished download</b> (<i>prevents accidental closing/reloading</i>)
                                     </label>
                                     <label class="checkbox" title="In some browsers on some platforms, drag-and-drop may malfunction. Disable it here if it is causing issues." >
                                         <input type="checkbox" name="disableDragAndDrop" id="disableDragAndDropCheck">

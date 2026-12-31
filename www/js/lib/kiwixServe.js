@@ -2377,12 +2377,12 @@ function reportDownloadProgress (received, total) {
 }
 
 /**
- * Reports whether an archive is currently being downloaded by the app
+ * Reports whether an archive is currently being downloaded by the app, or imported into the OPFS
  *
- * @returns {Boolean} True if a download is in progress
+ * @returns {Boolean} True if a download or import is in progress
  */
 function isDownloading () {
-    return downloadSize > 0;
+    return downloadSize > 0 || appstate.transfersInProgress > 0;
 }
 
 /**

@@ -165,6 +165,7 @@ describe('downloadArchiveToPickedFolder (#1080)', function () {
         assert.equal(await env.downloadArchiveToPickedFolder('test.zim', 'https://localhost/test.zim', report), true);
         assert.equal(written, chunks);
         assert.deepEqual(reports, ['completed']);
+        assert.equal(env.appstate.transfersInProgress, 0);
         assert.deepEqual(env.removed, []);
         assert.ok(furthestAhead < 10, furthestAhead + ' chunks were held in memory');
     });
@@ -193,8 +194,11 @@ describe('importOPFSEntries (#467)', function () {
         const file = { name: 'test.zim', size: 10, slice: function () { return { size: 10, arrayBuffer: function () { return Promise.reject(readError); } }; } };
         let aborted = false;
         const env = createMockEnvironment({ userAgent: 'Firefox/162.0', abort: function () { aborted = true; } });
-        await assert.rejects(env.importOPFSEntries([file]), readError);
+        const result = env.importOPFSEntries([file]);
+        assert.equal(env.appstate.transfersInProgress, 1);
+        await assert.rejects(result, readError);
         assert.equal(aborted, true);
+        assert.equal(env.appstate.transfersInProgress, 0, 'the user should not be warned about leaving after a failure');
     });
 });
 

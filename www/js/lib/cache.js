@@ -730,6 +730,24 @@ function verifyPermission (fileHandle, withWrite) {
 }
 
 /**
+ * Counts a transfer (a download or import run by this page, which a reload would stop) as in progress until it succeeds or
+ * fails, so that the app can warn the user before leaving the page, and does not reload itself
+ *
+ * @param {Promise} transfer A Promise that settles when the transfer ends
+ * @returns {Promise} A Promise that settles in the same way as the transfer, once it is no longer counted
+ */
+function trackTransfer (transfer) {
+    appstate.transfersInProgress = (appstate.transfersInProgress || 0) + 1;
+    return transfer.then(function (result) {
+        appstate.transfersInProgress--;
+        return result;
+    }, function (err) {
+        appstate.transfersInProgress--;
+        throw err;
+    });
+}
+
+/**
  * Download an archive directly into the picked folder (primarily for use with the Origin Private File System)
  *
  * @param {String} archiveName The name of the archive to download (will be used as the filename)
@@ -740,7 +758,7 @@ function verifyPermission (fileHandle, withWrite) {
 function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
     archiveUrl = archiveUrl || params.kiwixDownloadServer + archiveName;
     if (params.pickedFolder && params.pickedFolder.getFileHandle) {
-        return verifyPermission(params.pickedFolder, true).then(function (permission) {
+        return trackTransfer(verifyPermission(params.pickedFolder, true).then(function (permission) {
             if (permission) {
                 return params.pickedFolder.getFileHandle(archiveName, { create: true }).then(function (fileHandle) {
                     return fileHandle.createWritable().then(function (writer) {
@@ -794,7 +812,7 @@ function downloadArchiveToPickedFolder (archiveName, archiveUrl, callback) {
         }).catch(function (err) {
             console.error('Error downloading archive', err);
             throw err;
-        });
+        }));
     } else {
         return Promise.reject(new Error('No picked folder available!'));
     }
@@ -837,9 +855,9 @@ function importOPFSEntries (files) {
             });
         });
     };
-    return files.reduce(function (previous, file) {
+    return trackTransfer(files.reduce(function (previous, file) {
         return previous.then(function () { return importFile(file); });
-    }, Promise.resolve());
+    }, Promise.resolve()));
 }
 
 /**
