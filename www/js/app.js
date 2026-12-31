@@ -6846,7 +6846,11 @@ function handleClickOnReplayLink (ev, anchor) {
     } else if (anchor.href.replace(/^[^:]+:\/\//, '') === pseudoDomainPath && /\.zim\/[CA]\//.test(anchor.href)) {
         zimUrl = anchor.href.replace(/^(?:[^.]|\.(?!zim\/[CA]\/))+\.zim\//, '');
     } else {
-        zimUrl = pseudoNamespace + pseudoDomainPath + anchor.search;
+        var archive = appstate.selectedArchive;
+        var replayMarker = archive.zimType === 'zimit2' &&
+            archive.zimitPrefix === '-/' &&
+            pseudoDomainPath.indexOf('-/') !== 0 ? archive.zimitPrefix : '';
+        zimUrl = pseudoNamespace + replayMarker + pseudoDomainPath + anchor.search;
     }
     // It is necessary to fully decode zimit2, as these archives follow OpenZIM spec
     if (params.zimType === 'zimit2') {
