@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Interim release 3.9.63
 
 * REGRESSION: The active content warning is no longer shown on the landing page of current Wikipedia archives in Restricted mode
 * REGRESSION: Collapsible boxes and sortable tables now work in current Wikipedia archives
@@ -13,7 +13,9 @@
 * FIX: Deleting an archive from the Origin Private File System now deletes all the parts of a split archive, and no longer deletes other archives with similar names
 * FIX: Space taken by interrupted downloads or imports in the Origin Private File System is now freed when the app next starts, and opening an incomplete archive explains the problem
 * FIX: A download to the Origin Private File System or to a picked folder that fails is no longer reported as complete
+* FIX: Internal links in recent Zimit archives (e.g. Hundred Rabbits) now open in the app, instead of asking to open an external site
 * FIX: Search results whose titles contain angle brackets (e.g. `<source>` in Stack Exchange archives) are now shown in full
+* FIX: Titles and URLs that contain angle brackets are now also shown in full in the ZIM Archive Index
 * FIX: In the in-app library, notices about using Gutenberg and video archives in Restricted mode are now shown only in that mode, and long text and links on the download page now wrap
 * FIX: In the Electron app, an in-app BitTorrent download no longer shows a "JavaScript error" dialog if another peer asks for data just as the download completes
 * FIX: The Electron app now always loads its window from its own port, even if its usual port is already in use when it starts
