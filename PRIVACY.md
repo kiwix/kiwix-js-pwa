@@ -6,9 +6,11 @@ It also covers WikiMed by Kiwix and Wikivoyage by Kiwix, which are versions of K
 archives respectively.
 
 When installed, this application is capable of working entirely offline. It does not collect or record any of your personal data, though
-if you installed it from a Store, the Store operator may collect anonymous usage data (see below). The app only remembers your browsing
-history for the duration of a session (for the purpose of returning to previously viewed pages). This history is lost on exiting the
-app with the optional exception of the last-visited page.
+if you installed it from a Store, the Store operator may collect anonymous usage data (see below). The app remembers your browsing history
+for the duration of a session (for the purpose of returning to previously viewed pages), and this history is lost on exiting the app with
+the optional exception of the last-visited page. By default, the app also keeps a list of the titles of the last articles you opened in
+each archive, which it shows when you click in the empty search field. This list is stored only on your device and is never sent anywhere.
+You can delete it with "Clear history" in Configuration, or turn off "Remember recently visited articles" there, which also deletes it.
 
 If you access this application from a secure web server (e.g. the PWA server), it will only work offline if your browser
 is capable of installing a Service Worker. If you install or bookmark the PWA version in ServiceWorker mode, then it

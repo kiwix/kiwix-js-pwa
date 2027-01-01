@@ -152,6 +152,7 @@ params['useWindowControlsOverlay'] = true; // MASTER SWITCH: set to false to ign
 params['showTitleBar'] = getSetting('showTitleBar') === true; // Draws an emulated title bar in the strip occupied by the window controls overlay, for users who prefer the window buttons not to sit over the app's own controls (has no effect unless the overlay is being drawn)
 params['rememberLastPage'] = getSetting('rememberLastPage') != null ? getSetting('rememberLastPage') : true; // Set default option to remember the last visited page between sessions
 params['showPopoverPreviews'] = getSetting('showPopoverPreviews') !== false; // Allows popover previews of articles for Wikimedia ZIMs (defaults to true)
+params['recordArticleHistory'] = getSetting('recordArticleHistory') !== false; // Sets a Boolean defaulting to true indicating whether to keep a list of recently visited articles (on this device only)
 // The assets cache is subordinate to appCache (Developer Mode): that mode exists to run the app with no caches at
 // all, so a stored 'cache assets' preference is clamped here rather than overwritten, and returns intact when
 // Developer Mode is switched off. DEV: before #926 this line read appCache alone, which also forced the assets
@@ -448,6 +449,7 @@ document.getElementById('hideToolbarsState').innerHTML = (params.hideToolbars ==
 document.getElementById('showTitleBarCheck').checked = params.showTitleBar;
 document.getElementById('openExternalLinksInNewTabsCheck').checked = params.openExternalLinksInNewTabs;
 document.getElementById('showPopoverPreviewsCheck').checked = params.showPopoverPreviews;
+document.getElementById('recordArticleHistoryCheck').checked = params.recordArticleHistory;
 document.getElementById('disableDragAndDropCheck').checked = params.disableDragAndDrop;
 document.getElementById('debugLibzimASMDrop').value = params.debugLibzimASM || '';
 document.getElementById('autoUpdatePWACheck').checked = params.autoUpdatePWA;
