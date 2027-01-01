@@ -97,7 +97,7 @@ function getLatestUpdates (callback) {
             releaseVersion = matchedRelease[2].replace(/^v?([\d.]+).*/, '$1');
             releaseChannel = matchedRelease[2].replace(/^[v\d.]+/, '');
             // Compare the releases using a version-type comparison
-            if (releaseVersion.localeCompare(currentRelease, { numeric: true, sensitivity: 'base' }) === 1) {
+            if (releaseVersion.localeCompare(currentRelease, undefined, { numeric: true, sensitivity: 'base' }) === 1) {
                 if (!channelMatchedTag && currentReleaseChannel === releaseChannel) {
                     channelMatchedTag = matchedRelease[2];
                     channelMatchedUpdateUrl = releaseFile.replace(/\/download\//, '/tag/').replace(/[^/]+$/, '');
