@@ -5111,7 +5111,9 @@ function setLocalArchiveFromFileList (files, fromArchiveList) {
     // Populate the list of archives with the newly selected file(s)
     if (!fromArchiveList) populateDropDownListOfArchives(fileNames, true);
     // Check that user hasn't picked just part of split ZIM
-    if (fileNames.length === 1 && firstSplitFileIndex && files.length === 1) {
+    var isSingleSplitPart = files.length === 1 && (firstSplitFileIndex !== null || /\.zim[a-z]{2}$/i.test(files[0].name));
+    var isElectronPathFile = files[0].readMode === 'electron' || Boolean(files[0].path);
+    if (isSingleSplitPart && !isElectronPathFile) {
         return uiUtil.systemAlert('<p>You have picked only part of a split archive!</p><p>Please select its folder in Config, ' +
             'or drag and drop <b>all</b> of its parts into Config.</p>').then(function () {
                 if (document.getElementById('configuration').style.display === 'none') {
