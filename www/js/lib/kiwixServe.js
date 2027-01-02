@@ -666,9 +666,6 @@ function isEntryInScope (entry, scope) {
 var currentBrowseUrl = '';
 var currentOpdsEntries = [];
 var currentOpdsCategory = '';
-// Held here rather than read back from the input because the download panels re-serialize
-// downloadLinks.innerHTML, which would discard a typed (property-only) value.
-var currentOpdsFilter = '';
 
 function escapeRegExp (str) {
     return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1118,6 +1115,11 @@ function entryMatchesFilters (entry, lang, subj, kiwixDate, filterTokens) {
     return true;
 }
 
+function getOpdsFilterText () {
+    var filterBox = document.getElementById('kiwixFilter');
+    return filterBox ? filterBox.value : '';
+}
+
 // Re-applies all four filters to the rendered rows in place. Rows are rendered one per entry in
 // order, so the row index maps directly onto currentOpdsEntries and no data attributes are re-read.
 // Filtering in place (rather than re-rendering) is what lets the text box keep focus while typing.
@@ -1129,7 +1131,7 @@ function applyOpdsFilters () {
     var langSel = document.getElementById('langs');
     var subjSel = document.getElementById('subjects');
     var dateSel = document.getElementById('dates');
-    var filterTokens = getFilterTokens(currentOpdsFilter);
+    var filterTokens = getFilterTokens(getOpdsFilterText());
     var shown = 0;
     for (var i = 0; i < rows.length; i++) {
         var matches = entryMatchesFilters(currentOpdsEntries[i], langSel ? langSel.value : '',
@@ -1167,13 +1169,14 @@ function preserveFilterControls () {
             else select.options[j].removeAttribute('selected');
         }
     }
-    // Already kept in sync as the user types, but re-stated here so the invariant holds at the point
-    // it actually matters, however the value was set
     var filterBox = document.getElementById('kiwixFilter');
     if (filterBox) filterBox.setAttribute('value', filterBox.value);
 }
 
 function renderOpdsEntries (entriesUrl, lang, subj, kiwixDate) {
+    // The download panel recreates the textbox without the list's input listener. Read its live
+    // value (including a cleared field) before replacing the panel, only for the same feed.
+    var filterText = entriesUrl === currentBrowseUrl ? getOpdsFilterText() : '';
     var langArray = getOpdsLangArray(currentOpdsEntries);
     var subjectArray = getOpdsSubjectArray(currentOpdsEntries, currentOpdsCategory);
     var dateArray = getOpdsDateArray(currentOpdsEntries);
@@ -1193,12 +1196,10 @@ function renderOpdsEntries (entriesUrl, lang, subj, kiwixDate) {
         if (dropdownDate) bodyDoc += '<div class="col-4">Date:&nbsp;&nbsp;' + dropdownDate + '</div>';
         bodyDoc += '</div>';
     }
-    // The value is written as an attribute (and kept in sync on input) so that it survives the
-    // innerHTML round-trips performed by the download panels
     bodyDoc += '<div class="row" style="margin-left:0; margin-right:0; padding-bottom:10px;">' +
         '<div class="col-12" style="padding-top:4px;">Filter:&nbsp;&nbsp;' +
         '<input type="search" id="kiwixFilter" class="kiwix-filter" autocomplete="off" spellcheck="false" ' +
-        'placeholder="Filter by name or description" value="' + util.escapeHtml(currentOpdsFilter) + '" />' +
+        'placeholder="Filter by name or description" value="' + util.escapeHtml(filterText) + '" />' +
         '&nbsp;&nbsp;<span id="kiwixFilterCount" style="opacity:0.75;"></span></div></div>';
     bodyDoc += '</div>';
     var opdsRowStyle = 'display:flex;min-width:740px;white-space:nowrap;';
@@ -1213,7 +1214,7 @@ function renderOpdsEntries (entriesUrl, lang, subj, kiwixDate) {
         '</div>' +
         '<div id="dl-panel-body" class="card-body" style="max-height:360px;word-wrap:normal;white-space:nowrap;margin-bottom:10px;overflow:auto;">';
     bodyDoc += '<div style="' + opdsRowStyle + '"><div style="' + opdsNameColStyle + '"><a href="#" class="kiwix-opds-link" data-kiwix-kind="category-root" data-kiwix-dl="' + util.escapeHtml(params.kiwixCatalogCategories) + '">Back to category list</a></div><div style="' + opdsSizeColStyle + '"></div><div style="' + opdsDateColStyle + '"></div><div style="' + opdsDescColStyle + '"></div></div>';
-    var filterTokens = getFilterTokens(currentOpdsFilter);
+    var filterTokens = getFilterTokens(filterText);
     var shown = 0;
     for (var i = 0; i < currentOpdsEntries.length; i++) {
         var entry = currentOpdsEntries[i];
@@ -1259,19 +1260,13 @@ function renderOpdsEntries (entriesUrl, lang, subj, kiwixDate) {
 
     var filterBox = document.getElementById('kiwixFilter');
     if (filterBox) {
-        filterBox.addEventListener('input', function () {
-            currentOpdsFilter = this.value;
-            this.setAttribute('value', this.value);
-            applyOpdsFilters();
-        });
+        filterBox.addEventListener('input', applyOpdsFilters);
         // Escape clears the filter. The app's global key handlers already exempt input elements, so
         // no other key needs intercepting here.
         filterBox.addEventListener('keydown', function (e) {
             if (e.key === 'Escape' && this.value) {
                 e.preventDefault();
                 this.value = '';
-                currentOpdsFilter = '';
-                this.setAttribute('value', '');
                 applyOpdsFilters();
             }
         });
@@ -1285,13 +1280,9 @@ function processOpdsData (docText, requestUrl, lang, subj, kiwixDate) {
     if (isOpdsCategoryFeed(xml)) {
         currentOpdsEntries = [];
         currentOpdsCategory = '';
-        currentOpdsFilter = '';
         renderOpdsCategories(xml, requestUrl);
         return true;
     }
-    // Carry the filter across a re-fetch of the same feed (returning from a download panel), but drop
-    // it when moving to a different one, so it cannot silently empty a newly opened category
-    if (requestUrl !== currentBrowseUrl) currentOpdsFilter = '';
     currentOpdsEntries = parseOpdsEntries(xml, requestUrl);
     currentOpdsCategory = getCommonCategory(currentOpdsEntries);
     renderOpdsEntries(requestUrl, lang, subj, kiwixDate);
