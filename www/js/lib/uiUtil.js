@@ -692,12 +692,8 @@ function displayActiveContentWarning (type) {
                 thisLabel.style.borderColor = 'red';
                 thisLabel.style.borderStyle = 'solid';
                 // Make sure the container is visible
-                var container = thisLabel.parentNode;
-                if (!/card-body/.test(container.className)) {
-                    container = container.parentNode;
-                }
-                container.style.display = 'block';
-                container.previousElementSibling.innerHTML = container.previousElementSibling.innerHTML.replace(/▷/, '▽');
+                var container = util.closest(thisLabel, '.card-body');
+                if (container) setConfigurationPanelExpanded(container.previousElementSibling, true);
                 var btnHome = document.getElementById('btnHome');
                 [thisLabel, btnHome].forEach(function (ele) {
                 // Define event listeners to cancel the highlighting both on the highlighted element and on the Home tab
@@ -1412,76 +1408,67 @@ function warnAndOpenExternalLinkInNewTab (event, clickedAnchor, message) {
     }
 }
 
+function setConfigurationPanelExpanded (heading, expanded) {
+    heading.setAttribute('aria-expanded', expanded);
+    heading.nextElementSibling.style.display = expanded ? 'block' : 'none';
+}
+
 /**
  * Set up toggles to make Configuration headings collapsible
  */
 function setupConfigurationToggles () {
-    var configHeadings = document.querySelectorAll('.card-header');
-    Array.prototype.slice.call(configHeadings).forEach(function (panelHeading) {
-        var headingText = panelHeading.innerHTML;
-        var panelBody = panelHeading.nextElementSibling;
-        var panelParent = panelHeading.parentElement;
-        var panelPrevious = panelParent ? panelParent.previousElementSibling : null;
-        if (panelPrevious && !/card\s/.test(panelPrevious.className)) panelPrevious = null;
-        var panelPreviousHeading = panelPrevious ? panelPrevious.querySelector('.card-header') : null;
-        var panelNext = panelParent ? panelParent.nextElementSibling : null;
-        if (panelNext && !/card\s/.test(panelNext.className)) panelNext = null;
-        var panelNextHeading = panelNext ? panelNext.querySelector('.card-header') : null;
-        panelHeading.addEventListener('click', function () {
-            if (/▷/.test(panelHeading.innerHTML)) {
-                panelHeading.innerHTML = panelHeading.innerHTML.replace(/([▽▷]\s)?/, '▽ ');
-                panelBody.style.display = 'block';
-                // We're opening, so separate from previous and next
-                if (panelPrevious) panelPrevious.style.marginBottom = null;
-                if (panelParent) panelParent.style.marginBottom = panelNext ? null : 0;
-                // Close all other panels
-                Array.prototype.slice.call(configHeadings).forEach(function (head) {
-                    var text = head.innerHTML;
-                    if (/▷/.test(text)) return;
-                    // Don't close panel for certain cases
-                    if (panelHeading === head || /API\sStatus/.test(text + headingText) ||
-                        !params.appCache && /Troubleshooting/.test(text)) return;
-                    head.click();
-                });
-            } else {
-                panelHeading.innerHTML = panelHeading.innerHTML.replace(/([▽▷]\s)?/, '▷ ');
-                panelBody.style.display = 'none';
-                if (panelPrevious) panelPrevious.style.marginBottom = panelPreviousHeading && /▽/.test(panelPreviousHeading.innerHTML) ? null : 0;
-                if (panelNext) panelParent.style.marginBottom = panelNextHeading && /▽/.test(panelNextHeading.innerHTML) ? null : 0;
-            }
-        });
+    var headings = Array.prototype.slice.call(document.querySelectorAll('#configuration button.card-header'));
 
-        // Close each heading to begin with, except the first and specials
-        var exceptionTest = function (testStr) {
-            return /Display\ssize|API\sStatus/i.test(testStr) || /Troubleshooting/i.test(testStr) && !params.appCache;
-        };
-        if (panelNext) panelNextHeading.innerHTML = (exceptionTest(panelNextHeading.innerHTML) ? '▽ ' : '▷ ') + panelNextHeading.innerHTML;
-        var icon = exceptionTest(headingText) ? '▽ ' : '▷ ';
-        panelHeading.innerHTML = panelHeading.innerHTML.replace(/([▽▷]\s)?/, icon);
-        if (panelBody && !exceptionTest(headingText)) panelBody.style.display = 'none';
-        var marginBottom = 0;
-        marginBottom = /▽/.test(panelHeading.innerHTML) ? null : marginBottom;
-        if (panelNext) panelParent.style.marginBottom = /▽/.test(panelNextHeading.innerHTML) ? null : marginBottom;
-        else panelParent.style.marginBottom = 0;
-    });
-    // Programme the button to toggle all settings
-    document.getElementById('btnToggleSettings').addEventListener('mousedown', function (e) {
-        e.preventDefault();
-        var open = /Open/.test(e.target.innerHTML);
-        Array.prototype.slice.call(configHeadings).forEach(function (panelHeading) {
-            if (!open && /API\sStatus/.test(panelHeading.innerHTML)) return;
-            if (!open && /▽\sTroubleshooting/.test(panelHeading.innerHTML)) {
-                panelHeading.click();
-                return;
-            }
-            var panelBody = panelHeading.nextElementSibling;
-            panelHeading.innerHTML = open ? panelHeading.innerHTML.replace(/▷/, '▽') : panelHeading.innerHTML.replace(/▽/, '▷');
-            panelBody.style.display = open ? 'block' : 'none';
-            var panelParent = panelHeading.parentElement;
-            if (panelParent) panelParent.style.marginBottom = open ? null : 0;
+    function isExpanded (heading) {
+        return heading.getAttribute('aria-expanded') === 'true';
+    }
+
+    // Leave a gap between adjacent cards when either is expanded.
+    function updateSpacing () {
+        headings.forEach(function (heading) {
+            var card = heading.parentElement;
+            var next = card.nextElementSibling;
+            var nextHeading = next && next.classList.contains('card') && next.querySelector('.card-header');
+            card.style.marginBottom = nextHeading && (isExpanded(heading) || isExpanded(nextHeading)) ? '' : '0';
         });
-        if (open) e.target.innerHTML = e.target.innerHTML.replace(/▷\sOpen/, '▽ Close');
-        else e.target.innerHTML = e.target.innerHTML.replace(/▽\sClose/, '▷ Open');
+    }
+
+    headings.forEach(function (heading) {
+        var id = heading.parentElement.id;
+        var body = heading.nextElementSibling;
+        body.id = id + 'Body';
+        heading.setAttribute('aria-controls', body.id);
+        setConfigurationPanelExpanded(heading, id === 'displaySettingsDiv' || id === 'apiStatusDiv' ||
+            id === 'expertSettingsDiv' && !params.appCache);
+
+        // Native buttons dispatch click for pointer, Enter and Space activation.
+        heading.addEventListener('click', function () {
+            var open = !isExpanded(heading);
+            if (open && id !== 'apiStatusDiv') {
+                headings.forEach(function (other) {
+                    var otherId = other.parentElement.id;
+                    if (other === heading || !isExpanded(other) || otherId === 'apiStatusDiv' ||
+                        otherId === 'expertSettingsDiv' && !params.appCache) return;
+                    setConfigurationPanelExpanded(other, false);
+                });
+            }
+            setConfigurationPanelExpanded(heading, open);
+            updateSpacing();
+            // Collapsing a taller panel above this one can move the focused button off screen.
+            if (open && document.activeElement === heading) heading.scrollIntoView({ block: 'nearest' });
+        });
+    });
+    updateSpacing();
+
+    document.getElementById('btnToggleSettings').addEventListener('click', function () {
+        var open = /Open/.test(this.textContent);
+        headings.forEach(function (heading) {
+            if (!open && heading.parentElement.id === 'apiStatusDiv') return;
+            setConfigurationPanelExpanded(heading, open);
+        });
+        updateSpacing();
+        this.textContent = open ? '▽ Close all' : '▷ Open all';
+        this.title = open ? 'Close all the setting panels.' : 'Open all the setting panels.';
     });
 }
 

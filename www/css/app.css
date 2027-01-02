@@ -409,6 +409,29 @@ div:not(.card.border-success .card-body):not(.alert-message) {
     cursor: pointer;
 }
 
+button.card-header {
+    text-align: left;
+    color: inherit;
+    border-width: 0 0 1px;
+    border-style: solid;
+}
+
+button.card-header:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+
+/* Use the same state for the visible indicator and assistive technology. */
+button.card-header[aria-expanded="false"]::before {
+    content: '▷ ';
+    content: '▷ ' / '';
+}
+
+button.card-header[aria-expanded="true"]::before {
+    content: '▽ ';
+    content: '▽ ' / '';
+}
+
 .dark .card-header {
     color: lightgray !important;
     background: #12303b !important;
