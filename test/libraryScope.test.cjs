@@ -31,9 +31,10 @@ const ENTRIES_URL = 'https://opds.library.kiwix.org/catalog/v2/entries?count=-1'
  * Builds a sandbox holding the real kiwixServe source, loaded as it would be in an app with the given packaged file
  *
  * @param {String} packagedFile The value of params.packagedFile ('' for the main app)
+ * @param {Object} [mockDocument] Library controls for tests that render a listing
  * @returns {Object} The sandbox, exposing the functions under test
  */
-function createMockEnvironment (packagedFile) {
+function createMockEnvironment (packagedFile, mockDocument = createMockDocument()) {
     const mockParams = {
         appType: 'PWA',
         packagedFile: packagedFile,
@@ -42,13 +43,13 @@ function createMockEnvironment (packagedFile) {
         kiwixLibraryBrowser: 'https://browse.library.kiwix.org',
         kiwixStagingServer: 'https://staging.download.kiwix.org'
     };
-    const mockDocument = createMockDocument();
 
     /* eslint-disable no-eval */
     return eval(`(function () {
         var document = mockDocument;
         var params = mockParams;
         var window = {};
+        var util = { escapeHtml: String };
         // The module's imports: only torrentClient is read at load time
         var cache = {};
         var uiUtil = {};
@@ -61,6 +62,10 @@ function createMockEnvironment (packagedFile) {
             getEntrySearchText: getEntrySearchText,
             isEntryInScope: isEntryInScope,
             entryMatchesFilters: entryMatchesFilters,
+            renderEntries: function (entries, url, lang) {
+                currentOpdsEntries = entries;
+                renderOpdsEntries(url, lang);
+            },
             getMissingMetalinkLinks: getMissingMetalinkLinks,
             libraryScope: libraryScope
         };
@@ -179,6 +184,56 @@ describe('the filter textbox', function () {
         const env = createMockEnvironment('');
         const mdwiki = parsedEntries(env)[0];
         assert.equal(env.entryMatchesFilters(mdwiki, '', '', '', ['medic']), true);
+    });
+
+    function returnFromDetails (text, lang, url = ENTRIES_URL) {
+        const entries = [
+            { languages: ['en'], search: 'wikivoyage_en_all_maxi' },
+            { languages: ['fr'], search: 'wikivoyage_fr_all_maxi' },
+            { languages: ['fr'], search: 'wikivoyage_fr_all_nopic' }
+        ];
+        const rows = entries.map(() => ({ style: {} }));
+        const elements = {
+            downloadLinks: { style: {}, getElementsByClassName: () => [] },
+            'dl-panel-body': { getElementsByClassName: () => rows },
+            indexHeader: { scrollIntoView () {} },
+            kiwixFilterCount: {},
+            kiwixFilter: Object.assign(new EventTarget(), { value: '', setAttribute () {} })
+        };
+        const env = createMockEnvironment('', createMockDocument({ getElementById: id => elements[id] }));
+        env.renderEntries(entries, ENTRIES_URL);
+        elements.kiwixFilter.value = 'wikivoyage_en';
+        elements.kiwixFilter.dispatchEvent(new Event('input'));
+        assert.equal(elements.kiwixFilterCount.textContent, 'showing 1 of 3 archives');
+
+        // Both download panels recreate the textbox without the list's input listener (#1075).
+        elements.kiwixFilter = Object.assign(new EventTarget(), { value: text });
+        env.renderEntries(entries, url, lang);
+        return { html: elements.downloadLinks.innerHTML, count: elements.kiwixFilterCount.textContent };
+    }
+
+    it('keeps a cleared filter empty when returning with French selected', function () {
+        const list = returnFromDetails('', 'fr');
+        assert.match(list.html, /id="kiwixFilter"[^>]* value=""/);
+        assert.equal(list.count, 'showing 2 of 3 archives');
+    });
+
+    it('uses replacement text from the details panel', function () {
+        const list = returnFromDetails('nopic', 'fr');
+        assert.match(list.html, /id="kiwixFilter"[^>]* value="nopic"/);
+        assert.equal(list.count, 'showing 1 of 3 archives');
+    });
+
+    it('preserves an unchanged filter on the same feed', function () {
+        const list = returnFromDetails('wikivoyage_en', '');
+        assert.match(list.html, /id="kiwixFilter"[^>]* value="wikivoyage_en"/);
+        assert.equal(list.count, 'showing 1 of 3 archives');
+    });
+
+    it('does not carry the text filter to a different feed', function () {
+        const list = returnFromDetails('wikivoyage_en', '', ENTRIES_URL + '&category=wikivoyage');
+        assert.match(list.html, /id="kiwixFilter"[^>]* value=""/);
+        assert.equal(list.count, '3 archives');
     });
 });
 
